@@ -1,0 +1,64 @@
+package com.ahmadhussain.can_bus_toolkit.api
+
+import com.ahmadhussain.can_bus_toolkit.generated.AdapterTypeMsg
+import com.ahmadhussain.can_bus_toolkit.generated.CanBusToolkitError
+import com.ahmadhussain.can_bus_toolkit.generated.DeviceEventMsg
+import com.ahmadhussain.can_bus_toolkit.generated.DeviceEventTypeMsg
+import com.ahmadhussain.can_bus_toolkit.generated.UsbDeviceMsg
+import com.ahmadhussain.can_bus_toolkit.model.AdapterType
+import com.ahmadhussain.can_bus_toolkit.model.DeviceEvent
+import com.ahmadhussain.can_bus_toolkit.model.DeviceEventType
+import com.ahmadhussain.can_bus_toolkit.model.ErrorCode
+import com.ahmadhussain.can_bus_toolkit.model.ToolkitException
+import com.ahmadhussain.can_bus_toolkit.model.UsbDeviceInfo
+
+internal fun AdapterType.toMsg(): AdapterTypeMsg = when (this) {
+    AdapterType.PCAN_USB -> AdapterTypeMsg.PCAN_USB
+    AdapterType.SLCAN -> AdapterTypeMsg.SLCAN
+    AdapterType.GS_USB -> AdapterTypeMsg.GS_USB
+}
+
+internal fun AdapterTypeMsg.toModel(): AdapterType = when (this) {
+    AdapterTypeMsg.PCAN_USB -> AdapterType.PCAN_USB
+    AdapterTypeMsg.SLCAN -> AdapterType.SLCAN
+    AdapterTypeMsg.GS_USB -> AdapterType.GS_USB
+}
+
+internal fun UsbDeviceInfo.toMsg() = UsbDeviceMsg(
+    deviceName = deviceName,
+    vendorId = vendorId.toLong(),
+    productId = productId.toLong(),
+    manufacturerName = manufacturerName,
+    productName = productName,
+    serialNumber = serialNumber,
+    adapterType = adapterType.toMsg(),
+    displayName = displayName,
+    hasPermission = hasPermission,
+)
+
+internal fun DeviceEvent.toMsg() = DeviceEventMsg(
+    type = when (type) {
+        DeviceEventType.ATTACHED -> DeviceEventTypeMsg.ATTACHED
+        DeviceEventType.DETACHED -> DeviceEventTypeMsg.DETACHED
+        DeviceEventType.PERMISSION_GRANTED -> DeviceEventTypeMsg.PERMISSION_GRANTED
+        DeviceEventType.PERMISSION_DENIED -> DeviceEventTypeMsg.PERMISSION_DENIED
+    },
+    device = device.toMsg(),
+)
+
+/** Converts any failure into the Pigeon error type with a code Dart understands. */
+internal fun Throwable.toPigeonError(): CanBusToolkitError = when (this) {
+    is CanBusToolkitError -> this
+    is ToolkitException -> CanBusToolkitError(code.wireName, message, null)
+    is SecurityException -> CanBusToolkitError(ErrorCode.PERMISSION_DENIED.wireName, message, null)
+    is IllegalArgumentException -> CanBusToolkitError(ErrorCode.CONFIG.wireName, message, null)
+    else -> CanBusToolkitError(ErrorCode.IO.wireName, message ?: javaClass.simpleName, null)
+}
+
+internal inline fun <T> mapErrors(block: () -> T): T =
+    try {
+        block()
+    } catch (e: Throwable) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        throw e.toPigeonError()
+    }

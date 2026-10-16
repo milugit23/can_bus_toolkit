@@ -1,2 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Not required, so apps that also run without USB host are not filtered on Play. -->
+    <uses-feature
+        android:name="android.hardware.usb.host"
+        android:required="false" />
 </manifest>

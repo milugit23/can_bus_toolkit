@@ -54,6 +54,8 @@ Protocol reference (read-only): `_reference/native-debugger`.
 - `dart format .`
 - `flutter analyze`
 - `flutter test --coverage`
+- Pigeon: `dart run pigeon --input pigeons/can_bus_toolkit_api.dart && dart format lib/src/usb/generated`
+  (never edit `*.g.dart` / `*.g.kt` by hand)
 - `cd example && flutter build apk --debug`
 - `cd example/android && ./gradlew :can_bus_toolkit:testDebugUnitTest`
   (needs one example build or `flutter build apk --config-only` first)
