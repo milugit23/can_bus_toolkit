@@ -1,0 +1,28 @@
+name: can_bus_toolkit
+description: >-
+  CAN bus toolkit for Flutter on Android: USB OTG transport (PCAN-USB, SLCAN),
+  candump logging, OBD-II, UDS, ISO-TP and DBC signal decoding.
+version: 0.0.1
+homepage: https://github.com/Ahmadhussain0335/can_bus_toolkit
+repository: https://github.com/Ahmadhussain0335/can_bus_toolkit
+issue_tracker: https://github.com/Ahmadhussain0335/can_bus_toolkit/issues
+
+environment:
+  sdk: ^3.9.0
+  flutter: '>=3.35.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.ahmadhussain.can_bus_toolkit
+        pluginClass: CanBusToolkitPlugin
