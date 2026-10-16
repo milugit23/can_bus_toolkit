@@ -44,3 +44,6 @@ _reference/
 local.properties
 *.apk
 *.aab
+
+# Test fixtures are tracked even though *.log is ignored above
+!test/fixtures/*.log

@@ -914,3 +914,9 @@ the callback to `openBus(bitrate, {listenOnly})`. OK?
 
 **Q8. Dart SDK floor.** The package stays at `sdk: ^3.9.0`; Pigeon 29 needs 3.11 but only
 as a dev dependency. Confirm that is acceptable, or raise the floor to ^3.11.0.
+
+### Decisions (accepted 2026-10-16)
+All recommendations accepted: Q1 (a) with (b) as fallback; Q2 implement PCAN-USB
+listen-only and verify on hardware; Q3 Lawicel SLCAN + candleLight_fw sources; Q4 (b) apps
+declare the service; Q5 fix the RTR desync; Q6 keep the reference BTR table; Q7 listen-only
+probe before transmit; Q8 keep `sdk: ^3.9.0`.
