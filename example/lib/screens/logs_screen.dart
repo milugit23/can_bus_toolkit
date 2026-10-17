@@ -90,8 +90,19 @@ class _LogsScreenState extends State<LogsScreen> {
 
   Future<void> _stopBackground() async {
     final path = await CanUsb.stopBackgroundLogging();
-    if (mounted && path != null) showInfo(context, 'Saved $path');
+    if (mounted) {
+      showInfo(
+        context,
+        path == null ? 'No frames logged, no file saved' : 'Saved $path',
+      );
+    }
     await _refresh();
+  }
+
+  static String _formatTime(DateTime t) {
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${t.year}-${two(t.month)}-${two(t.day)} '
+        '${two(t.hour)}:${two(t.minute)}:${two(t.second)}';
   }
 
   Future<void> _replay(File file) async {
@@ -255,9 +266,18 @@ class _LogsScreenState extends State<LogsScreen> {
               ),
             for (final f in _files)
               ListTile(
-                title: Text(f.uri.pathSegments.last),
+                // Keep the file name on one line; scale it down on narrow screens.
+                title: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    f.uri.pathSegments.last,
+                    maxLines: 1,
+                    softWrap: false,
+                  ),
+                ),
                 subtitle: Text(
-                  '${(f.lengthSync() / 1024).toStringAsFixed(1)} KB · ${f.lastModifiedSync()}',
+                  '${(f.lengthSync() / 1024).toStringAsFixed(1)} KB · ${_formatTime(f.lastModifiedSync())}',
                 ),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,

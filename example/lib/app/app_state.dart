@@ -244,10 +244,17 @@ class AppState extends ChangeNotifier {
 
   Future<void> stopRecording() async {
     final sink = _recordSink;
+    final recorder = _recorder;
+    final path = recordingPath;
     _recorder = null;
     _recordSink = null;
     await sink?.flush();
     await sink?.close();
+    // Nothing was recorded: drop the empty file instead of listing it.
+    if (recorder != null && recorder.linesWritten == 0 && path != null) {
+      final file = File(path);
+      if (file.existsSync()) await file.delete();
+    }
     notifyListeners();
   }
 
