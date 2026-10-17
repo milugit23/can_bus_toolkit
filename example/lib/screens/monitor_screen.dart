@@ -151,13 +151,19 @@ class _MonitorScreenState extends State<MonitorScreen> {
               final ts = (f.timestamp.inMicroseconds / 1e6)
                   .toStringAsFixed(3)
                   .padLeft(10);
+              // A 29-bit ID with 8 bytes is wider than a phone screen; scale the
+              // line down instead of clipping data bytes.
               return Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Text(
-                  '$ts $dir $f',
-                  style: mono(context, color: color),
-                  maxLines: 1,
-                  overflow: TextOverflow.clip,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    '$ts $dir $f',
+                    style: mono(context, color: color),
+                    maxLines: 1,
+                    softWrap: false,
+                  ),
                 ),
               );
             },
