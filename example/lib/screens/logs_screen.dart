@@ -18,12 +18,16 @@ class LogsScreen extends StatefulWidget {
   State<LogsScreen> createState() => _LogsScreenState();
 }
 
+/// A log file with its size and time read once, so the list never touches a file the
+/// plugin removed in the meantime (empty background logs are deleted on stop).
+typedef _LogFile = ({File file, int size, DateTime modified});
+
 class _LogsScreenState extends State<LogsScreen> {
   BackgroundLoggingStatus _background = const BackgroundLoggingStatus(
     isRunning: false,
     framesWritten: 0,
   );
-  List<File> _files = [];
+  List<_LogFile> _files = [];
   Timer? _poll;
   CanLogReplayer? _replayer;
   double _progress = 0;
@@ -51,16 +55,16 @@ class _LogsScreenState extends State<LogsScreen> {
       // No plugin (tests) or not supported.
     }
     final dir = Directory(await state.logDirectory());
-    final files = dir.existsSync()
-        ? (dir
-              .listSync()
-              .whereType<File>()
-              .where((f) => f.path.endsWith('.log'))
-              .toList()
-            ..sort(
-              (a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync()),
-            ))
-        : <File>[];
+    final files = <_LogFile>[];
+    if (dir.existsSync()) {
+      for (final f in dir.listSync().whereType<File>()) {
+        if (!f.path.endsWith('.log')) continue;
+        final stat = f.statSync();
+        if (stat.type == FileSystemEntityType.notFound) continue;
+        files.add((file: f, size: stat.size, modified: stat.modified));
+      }
+      files.sort((a, b) => b.modified.compareTo(a.modified));
+    }
     if (mounted) setState(() => _files = files);
   }
 
@@ -264,20 +268,20 @@ class _LogsScreenState extends State<LogsScreen> {
                 padding: EdgeInsets.all(8),
                 child: Text('No logs yet'),
               ),
-            for (final f in _files)
+            for (final (:file, :size, :modified) in _files)
               ListTile(
                 // Keep the file name on one line; scale it down on narrow screens.
                 title: FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    f.uri.pathSegments.last,
+                    file.uri.pathSegments.last,
                     maxLines: 1,
                     softWrap: false,
                   ),
                 ),
                 subtitle: Text(
-                  '${(f.lengthSync() / 1024).toStringAsFixed(1)} KB · ${_formatTime(f.lastModifiedSync())}',
+                  '${(size / 1024).toStringAsFixed(1)} KB · ${_formatTime(modified)}',
                 ),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -286,13 +290,13 @@ class _LogsScreenState extends State<LogsScreen> {
                       tooltip: 'Replay',
                       icon: const Icon(Icons.replay),
                       onPressed: state.isConnected && _replayer == null
-                          ? () => _replay(f)
+                          ? () => _replay(file)
                           : null,
                     ),
                     IconButton(
                       tooltip: 'Share',
                       icon: const Icon(Icons.share),
-                      onPressed: () => _share(f),
+                      onPressed: () => _share(file),
                     ),
                   ],
                 ),
