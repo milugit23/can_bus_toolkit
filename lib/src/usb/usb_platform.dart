@@ -104,7 +104,8 @@ abstract class UsbPlatform {
   /// Starts background logging; returns the log file path.
   Future<String> startBackgroundLogging(LoggingRequest request);
 
-  /// Stops background logging; returns the log file path or null.
+  /// Stops background logging; returns the log file path, or null if nothing was
+  /// running or logged.
   Future<String?> stopBackgroundLogging();
 
   /// Current background logging state.

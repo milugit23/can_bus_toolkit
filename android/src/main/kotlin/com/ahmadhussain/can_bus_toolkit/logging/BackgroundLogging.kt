@@ -115,7 +115,10 @@ class BackgroundLogging(
         file.absolutePath
     }
 
-    /** Stops logging and returns the log file path, or null if logging was not running. */
+    /**
+     * Stops logging and returns the log file path, or null if logging was not running or
+     * no frame was written (the empty file is removed).
+     */
     suspend fun stop(): String? = lock.withLock { stopLocked() }
 
     private suspend fun stopLocked(): String? {
@@ -125,7 +128,7 @@ class BackgroundLogging(
         a.logger.close()
         a.session.release(SessionOwner.Logging)
         BackgroundLoggingService.requestStop()
-        return a.file.absolutePath
+        return if (discardIfEmpty(a.file, a.logger.framesWritten)) null else a.file.absolutePath
     }
 
     private fun checkManifest() {
@@ -184,6 +187,16 @@ class BackgroundLogging(
                 android:exported="false"
                 android:foregroundServiceType="connectedDevice" />
         """.trimIndent()
+
+        /**
+         * Removes [file] if this run wrote no frames and the file is empty. A file that
+         * already had content (an appended run with a custom name) is kept. Returns true
+         * if the file is gone.
+         */
+        fun discardIfEmpty(file: File, framesWritten: Long): Boolean {
+            if (framesWritten > 0 || !file.exists() || file.length() > 0) return false
+            return file.delete()
+        }
 
         /** Keeps [name] inside the log directory: letters, digits, dot, dash, underscore; `.log` suffix. */
         fun sanitizeFileName(name: String?, now: Date = Date()): String {

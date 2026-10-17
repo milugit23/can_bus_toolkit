@@ -12,6 +12,7 @@ import java.util.Calendar
 import java.util.TimeZone
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 internal class CandumpFileWriterTest {
@@ -86,5 +87,24 @@ internal class FrameLoggerTest {
         assertEquals("evil.log", BackgroundLogging.sanitizeFileName("..\\evil"))
         assertEquals("my_log_1_.log", BackgroundLogging.sanitizeFileName("my log 1?"))
         assertEquals("hidden.log", BackgroundLogging.sanitizeFileName(".hidden"))
+    }
+
+    @Test
+    fun discardIfEmptyRemovesOnlyEmptyRuns() {
+        val dir = kotlin.io.path.createTempDirectory("can_logs").toFile()
+        val empty = File(dir, "empty.log").apply { createNewFile() }
+        assertTrue(BackgroundLogging.discardIfEmpty(empty, framesWritten = 0))
+        assertFalse(empty.exists())
+
+        val written = File(dir, "written.log").apply { writeText("(1.000000) can0 123#00\n") }
+        assertFalse(BackgroundLogging.discardIfEmpty(written, framesWritten = 1))
+        assertTrue(written.exists())
+
+        // Appending to an existing log with a custom name and logging nothing keeps it.
+        val previous = File(dir, "previous.log").apply { writeText("(1.000000) can0 123#00\n") }
+        assertFalse(BackgroundLogging.discardIfEmpty(previous, framesWritten = 0))
+        assertTrue(previous.exists())
+
+        assertFalse(BackgroundLogging.discardIfEmpty(File(dir, "missing.log"), framesWritten = 0))
     }
 }

@@ -132,7 +132,7 @@ abstract final class CanUsb {
   }
 
   /// Stops background logging. Returns the finished log path, or null if logging was
-  /// not running.
+  /// not running or no frame was logged. An empty log file is removed instead of kept.
   ///
   /// ```dart
   /// final path = await CanUsb.stopBackgroundLogging();
