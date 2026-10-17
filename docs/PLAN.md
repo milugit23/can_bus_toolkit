@@ -956,3 +956,13 @@ probe before transmit; Q8 keep `sdk: ^3.9.0`.
   Logging sessions do not auto-reconnect; detach stops logging and closes the file.
 - If Dart opens a device that background logging already holds with the same config,
   both share the session; a different config fails with ALREADY_OPEN.
+
+### Phase 7 implementation notes
+- `BusRouter` (internal) subscribes once to the native frame/state/statistics streams and
+  routes by bus ID. It subscribes before `open` reaches native code and holds back events
+  for a bus whose open reply is still in flight; late events of closed buses are dropped.
+  It unsubscribes when no bus is open.
+- `UsbCanBus.frames` keeps frames that arrive before the first listener (up to 1024) and
+  delivers them to that listener, so the first frames after `open` are not lost.
+- A native `disconnected` state (device gone, no auto-reconnect) closes the Dart bus; later
+  calls throw `CanDeviceDisconnectedException` with the native reason.

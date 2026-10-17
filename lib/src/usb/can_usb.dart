@@ -1,4 +1,8 @@
+import '../core/can_config.dart';
+import '../core/can_filter.dart';
 import '../core/exceptions.dart';
+import 'background_logging.dart';
+import 'usb_can_bus.dart';
 import 'usb_can_device.dart';
 import 'usb_platform.dart';
 
@@ -45,6 +49,109 @@ abstract final class CanUsb {
   /// ```
   static Future<bool> requestPermission(UsbCanDevice device) =>
       UsbPlatform.instance.requestPermission(device.deviceName);
+
+  /// Opens a CAN bus on [device].
+  ///
+  /// Request permission first ([requestPermission]); this method does not show the
+  /// permission dialog. On a vehicle, open with `listenOnly: true` first to confirm
+  /// the bitrate without transmitting anything (not even ACK bits).
+  ///
+  /// With [autoReconnect], unplugging the adapter does not close the bus: it waits in
+  /// `connecting` and resumes with the same configuration, filters and periodic tasks
+  /// when the same adapter is attached again and USB permission is available.
+  ///
+  /// Throws [CanPermissionDeniedException] without permission,
+  /// [CanDeviceDisconnectedException] if the device is gone, [CanConfigException] for
+  /// options the adapter does not support, and [CanException] if the device is already
+  /// open.
+  ///
+  /// ```dart
+  /// final bus = await CanUsb.open(device,
+  ///     config: const CanConfig(bitrate: CanBitrate.k500, listenOnly: true));
+  /// ```
+  static Future<UsbCanBus> open(
+    UsbCanDevice device, {
+    CanConfig config = const CanConfig(),
+    bool autoReconnect = false,
+  }) async {
+    final caps = device.capabilities;
+    if (config.listenOnly && !caps.listenOnly) {
+      throw CanConfigException(
+        '${device.displayName} does not support listen-only',
+      );
+    }
+    if (config.loopback && !caps.loopback) {
+      throw CanConfigException(
+        '${device.displayName} does not support loopback',
+      );
+    }
+    return UsbCanBus.open(
+      UsbPlatform.instance,
+      device,
+      config,
+      autoReconnect: autoReconnect,
+    );
+  }
+
+  /// Keeps a bus open in a foreground service and writes a candump `-L` log to
+  /// app-specific storage ([logDirectory]). Returns the log file path.
+  ///
+  /// Reuses a bus already open on [device] if its configuration equals [config]. The
+  /// app must declare the logging service and permissions in its manifest (see the
+  /// README); otherwise this throws [CanConfigException] with the required snippet.
+  /// Must be called while the app is in the foreground (Android 12+). On Android 13+
+  /// request `POST_NOTIFICATIONS` first, or the notification is hidden.
+  ///
+  /// Logs can contain vehicle identifiers (for example VINs) and count as personal
+  /// data in many jurisdictions.
+  ///
+  /// ```dart
+  /// final path = await CanUsb.startBackgroundLogging(device,
+  ///     filters: [const CanFilter(id: 0x7E8, mask: 0x7F8)]);
+  /// ```
+  static Future<String> startBackgroundLogging(
+    UsbCanDevice device, {
+    CanConfig config = const CanConfig(listenOnly: true),
+    List<CanFilter> filters = const [],
+    String? fileName,
+    String notificationTitle = 'CAN logging',
+  }) async {
+    for (final f in filters) {
+      f.validate();
+    }
+    return UsbPlatform.instance.startBackgroundLogging((
+      deviceName: device.deviceName,
+      config: config,
+      filters: List.unmodifiable(filters),
+      fileName: fileName,
+      notificationTitle: notificationTitle,
+    ));
+  }
+
+  /// Stops background logging. Returns the finished log path, or null if logging was
+  /// not running.
+  ///
+  /// ```dart
+  /// final path = await CanUsb.stopBackgroundLogging();
+  /// ```
+  static Future<String?> stopBackgroundLogging() =>
+      UsbPlatform.instance.stopBackgroundLogging();
+
+  /// Whether background logging runs, and its progress.
+  ///
+  /// ```dart
+  /// final status = await CanUsb.backgroundLoggingStatus();
+  /// ```
+  static Future<BackgroundLoggingStatus> backgroundLoggingStatus() =>
+      UsbPlatform.instance.backgroundLoggingStatus();
+
+  /// Absolute path of the directory that holds background logs.
+  ///
+  /// ```dart
+  /// final dir = Directory(await CanUsb.logDirectory());
+  /// final logs = dir.listSync().whereType<File>();
+  /// ```
+  static Future<String> logDirectory() => UsbPlatform.instance.logDirectory();
 
   /// Registers a clone adapter that speaks SLCAN over USB CDC-ACM, so it appears in
   /// [listDevices]. Registrations last until the app process ends. An existing
