@@ -966,3 +966,18 @@ probe before transmit; Q8 keep `sdk: ^3.9.0`.
   delivers them to that listener, so the first frames after `open` are not lost.
 - A native `disconnected` state (device gone, no auto-reconnect) closes the Dart bus; later
   calls throw `CanDeviceDisconnectedException` with the native reason.
+
+### Phase 8 implementation notes
+- `ObdEcuSimulator` is part of the public `obd.dart` API (tests, demo mode, users' own
+  tests). Its security algorithm (seed XOR 0xFF) is test-only.
+- OBD requests that no ECU answers throw `CanTimeoutException` instead of returning an
+  empty result. Negative OBD responses are ignored; NRC 0x78 extends the wait.
+- `poll` sends one request per PID (no multi-PID requests), so unknown PIDs cannot break
+  parsing of the others.
+- `ObdClient.autoDetect` takes `openBus(bitrate, {listenOnly})` (decision Q7).
+- `UdsClient.diagnosticSessionControl` requires `allowWrites` for every session,
+  including the default session, as specified.
+- ISO-TP: flow-control waits are armed before the triggering frame is sent, back-to-back
+  FC frames are queued during a transfer, and responses that arrive before `receive()`
+  is called are kept (up to 8), so fast ECUs and "response pending" sequences do not lose
+  frames.
