@@ -1,5 +1,5 @@
 name: can_bus_toolkit_example
-description: "Demonstrates how to use the can_bus_toolkit plugin."
+description: "Demo app for can_bus_toolkit: USB CAN monitor, sender, logger, OBD-II and DBC viewer."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -28,6 +28,9 @@ dependencies:
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
+  share_plus: ^13.3.1
+  file_picker: ^13.1.0
+  shared_preferences: ^2.5.6
 
 dev_dependencies:
   integration_test:
@@ -52,6 +55,9 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  assets:
+    - assets/demo.dbc
 
   # To add assets to your application, add an assets section, like this:
   # assets:

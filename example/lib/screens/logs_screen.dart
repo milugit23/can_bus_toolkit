@@ -1,0 +1,261 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:can_bus_toolkit/can_bus_toolkit.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
+
+import 'widgets.dart';
+
+/// Background logging, in-app recording, and the list of candump files with share
+/// and replay.
+class LogsScreen extends StatefulWidget {
+  /// Creates the screen.
+  const LogsScreen({super.key});
+
+  @override
+  State<LogsScreen> createState() => _LogsScreenState();
+}
+
+class _LogsScreenState extends State<LogsScreen> {
+  BackgroundLoggingStatus _background = const BackgroundLoggingStatus(
+    isRunning: false,
+    framesWritten: 0,
+  );
+  List<File> _files = [];
+  Timer? _poll;
+  CanLogReplayer? _replayer;
+  double _progress = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _refresh());
+    _poll = Timer.periodic(const Duration(seconds: 2), (_) => _refresh());
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    unawaited(_replayer?.dispose());
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    if (!mounted) return;
+    final state = AppScope.read(context);
+    try {
+      _background = await CanUsb.backgroundLoggingStatus();
+    } on Object {
+      // No plugin (tests) or not supported.
+    }
+    final dir = Directory(await state.logDirectory());
+    final files = dir.existsSync()
+        ? (dir
+              .listSync()
+              .whereType<File>()
+              .where((f) => f.path.endsWith('.log'))
+              .toList()
+            ..sort(
+              (a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync()),
+            ))
+        : <File>[];
+    if (mounted) setState(() => _files = files);
+  }
+
+  Future<void> _startBackground() async {
+    final state = AppScope.read(context);
+    final device = state.device;
+    if (device == null) return;
+    // Android 13+: the logging notification is hidden without this permission.
+    try {
+      await const MethodChannel('can_bus_toolkit_example/permissions')
+          .invokeMethod<bool>('requestNotifications');
+    } on Object {
+      // Logging still works without the notification permission.
+    }
+    try {
+      final path = await CanUsb.startBackgroundLogging(
+        device,
+        config: state.config,
+        notificationTitle: 'Logging ${device.displayName}',
+      );
+      if (mounted) showInfo(context, 'Logging to $path');
+    } on Object catch (e) {
+      if (mounted) showError(context, e);
+    }
+    await _refresh();
+  }
+
+  Future<void> _stopBackground() async {
+    final path = await CanUsb.stopBackgroundLogging();
+    if (mounted && path != null) showInfo(context, 'Saved $path');
+    await _refresh();
+  }
+
+  Future<void> _replay(File file) async {
+    final state = AppScope.read(context);
+    final bus = state.bus;
+    if (bus == null) return;
+    if (bus.config.listenOnly) {
+      showInfo(
+        context,
+        'Replay transmits frames; reconnect without listen-only.',
+      );
+      return;
+    }
+    if (!state.isDemo) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          icon: const Icon(Icons.warning_amber),
+          title: const Text('Transmit recorded frames?'),
+          content: const Text(
+            'Replay sends every frame of the log on the connected bus. On a vehicle this can trigger ECU '
+            'reactions. Only replay onto a bench setup unless you know what the frames do.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Replay'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    try {
+      final records = CandumpLogReader.parse(await file.readAsString());
+      final replayer = _replayer = CanLogReplayer(bus: bus, records: records);
+      replayer.progress.listen((p) => setState(() => _progress = p));
+      setState(() => _progress = 0);
+      await replayer.start();
+    } on Object catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _replayer = null);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    return ListenableBuilder(
+      listenable: state,
+      builder: (context, _) => RefreshIndicator(
+        onRefresh: _refresh,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Background logging',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Keeps the adapter open in a foreground service and writes a candump log, also with the '
+                      'screen off or the app closed. Logs stay in app storage.',
+                    ),
+                    const SizedBox(height: 8),
+                    if (_background.isRunning)
+                      Text(
+                        '${_background.framesWritten} frames → ${_background.filePath}',
+                      )
+                    else if (state.isDemo || state.device == null)
+                      const Text('Needs a USB adapter connection.'),
+                    const SizedBox(height: 8),
+                    _background.isRunning
+                        ? FilledButton.tonalIcon(
+                            onPressed: _stopBackground,
+                            icon: const Icon(Icons.stop),
+                            label: const Text('Stop'),
+                          )
+                        : FilledButton.icon(
+                            onPressed: state.device == null || state.isDemo
+                                ? null
+                                : _startBackground,
+                            icon: const Icon(Icons.fiber_manual_record),
+                            label: const Text('Start'),
+                          ),
+                  ],
+                ),
+              ),
+            ),
+            Card(
+              child: SwitchListTile(
+                title: const Text('Record in app'),
+                subtitle: Text(
+                  state.isRecording ? state.recordingPath ?? '' : 'Writes a candump log while the app is open (any bus, also demo).',
+                ),
+                value: state.isRecording,
+                onChanged: !state.isConnected
+                    ? null
+                    : (v) async {
+                        v
+                            ? await state.startRecording()
+                            : await state.stopRecording();
+                        await _refresh();
+                      },
+              ),
+            ),
+            if (_replayer != null)
+              Card(
+                child: ListTile(
+                  title: const Text('Replaying'),
+                  subtitle: LinearProgressIndicator(value: _progress),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.stop),
+                    onPressed: () => _replayer?.stop(),
+                  ),
+                ),
+              ),
+            const SizedBox(height: 8),
+            Text('Log files', style: Theme.of(context).textTheme.titleMedium),
+            if (_files.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(8),
+                child: Text('No logs yet'),
+              ),
+            for (final f in _files)
+              ListTile(
+                title: Text(f.uri.pathSegments.last),
+                subtitle: Text(
+                  '${(f.lengthSync() / 1024).toStringAsFixed(1)} KB · ${f.lastModifiedSync()}',
+                ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: 'Replay',
+                      icon: const Icon(Icons.replay),
+                      onPressed: state.isConnected && _replayer == null
+                          ? () => _replay(f)
+                          : null,
+                    ),
+                    IconButton(
+                      tooltip: 'Share',
+                      icon: const Icon(Icons.share),
+                      onPressed: () => SharePlus.instance.share(
+                        ShareParams(files: [XFile(f.path)]),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
