@@ -9,33 +9,37 @@ import com.ahmadhussain.can_bus_toolkit.generated.PigeonEventSink
 import com.ahmadhussain.can_bus_toolkit.generated.StatisticsMsg
 import com.ahmadhussain.can_bus_toolkit.generated.StatisticsStreamHandler
 
-/** Frame batches to Dart. Batches arrive on the main thread; nothing is buffered without a listener. */
-internal class FrameBatchesHandler : FrameBatchesStreamHandler() {
+/**
+ * Event streams to Dart. Sinks are tagged with the engine [owner] so that one engine
+ * cancelling or detaching does not silence another. Delivery happens on the main thread;
+ * nothing is buffered without a listener.
+ */
+internal class FrameBatchesHandler(private val owner: Any) : FrameBatchesStreamHandler() {
     override fun onListen(p0: Any?, sink: PigeonEventSink<FrameBatchMsg>) {
-        ToolkitRuntime.Events.frames = { sink.success(it.toMsg()) }
+        ToolkitRuntime.Events.frames = ToolkitRuntime.Sink(owner) { sink.success(it.toMsg()) }
     }
 
     override fun onCancel(p0: Any?) {
-        ToolkitRuntime.Events.frames = null
+        if (ToolkitRuntime.Events.frames?.owner === owner) ToolkitRuntime.Events.frames = null
     }
 }
 
-internal class BusStatesHandler : BusStatesStreamHandler() {
+internal class BusStatesHandler(private val owner: Any) : BusStatesStreamHandler() {
     override fun onListen(p0: Any?, sink: PigeonEventSink<BusStateEventMsg>) {
-        ToolkitRuntime.Events.states = { sink.success(it.toMsg()) }
+        ToolkitRuntime.Events.states = ToolkitRuntime.Sink(owner) { sink.success(it.toMsg()) }
     }
 
     override fun onCancel(p0: Any?) {
-        ToolkitRuntime.Events.states = null
+        if (ToolkitRuntime.Events.states?.owner === owner) ToolkitRuntime.Events.states = null
     }
 }
 
-internal class StatisticsHandler : StatisticsStreamHandler() {
+internal class StatisticsHandler(private val owner: Any) : StatisticsStreamHandler() {
     override fun onListen(p0: Any?, sink: PigeonEventSink<StatisticsMsg>) {
-        ToolkitRuntime.Events.statistics = { sink.success(it.toMsg()) }
+        ToolkitRuntime.Events.statistics = ToolkitRuntime.Sink(owner) { sink.success(it.toMsg()) }
     }
 
     override fun onCancel(p0: Any?) {
-        ToolkitRuntime.Events.statistics = null
+        if (ToolkitRuntime.Events.statistics?.owner === owner) ToolkitRuntime.Events.statistics = null
     }
 }

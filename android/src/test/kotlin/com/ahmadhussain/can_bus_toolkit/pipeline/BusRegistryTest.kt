@@ -24,6 +24,7 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class BusRegistryTest {
+    private val dartOwner = SessionOwner.Engine()
     private val connector = FakeConnector()
     private val listener = RecordingListener()
 
@@ -36,10 +37,10 @@ internal class BusRegistryTest {
     fun open_requiresPermissionAndChecksCapabilities() = runTest {
         val r = registry()
         assertEquals(ErrorCode.PERMISSION_DENIED, assertFailsWith<ToolkitException> {
-            r.open(device(permission = false), NativeConfig(500000), false, SessionOwner.DART)
+            r.open(device(permission = false), NativeConfig(500000), false, dartOwner)
         }.code)
         assertEquals(ErrorCode.CONFIG, assertFailsWith<ToolkitException> {
-            r.open(device(type = AdapterType.SLCAN), NativeConfig(500000, loopback = true), false, SessionOwner.DART)
+            r.open(device(type = AdapterType.SLCAN), NativeConfig(500000, loopback = true), false, dartOwner)
         }.code)
         assertTrue(connector.created.isEmpty())
     }
@@ -47,21 +48,21 @@ internal class BusRegistryTest {
     @Test
     fun open_secondDartOpenFailsLoggingAttaches() = runTest {
         val r = registry()
-        val s = r.open(device(), NativeConfig(500000), false, SessionOwner.DART)
+        val s = r.open(device(), NativeConfig(500000), false, dartOwner)
         assertSame(s, r.get(s.busId))
         assertSame(s, r.findByDevice("/dev/bus/usb/001/002"))
         assertEquals(ErrorCode.ALREADY_OPEN, assertFailsWith<ToolkitException> {
-            r.open(device(), NativeConfig(500000), false, SessionOwner.DART)
+            r.open(device(), NativeConfig(500000), false, dartOwner)
         }.code)
         assertEquals(ErrorCode.ALREADY_OPEN, assertFailsWith<ToolkitException> {
-            r.open(device(), NativeConfig(250000), false, SessionOwner.LOGGING)
+            r.open(device(), NativeConfig(250000), false, SessionOwner.Logging)
         }.code)
-        val shared = r.open(device(), NativeConfig(500000), false, SessionOwner.LOGGING)
+        val shared = r.open(device(), NativeConfig(500000), false, SessionOwner.Logging)
         assertSame(s, shared)
         assertEquals(1, connector.created.size)
-        r.releaseAll(SessionOwner.DART)
+        r.releaseAll(dartOwner)
         assertTrue(!s.isClosed)
-        r.releaseAll(SessionOwner.LOGGING)
+        r.releaseAll(SessionOwner.Logging)
         assertTrue(s.isClosed)
         assertEquals(ErrorCode.CLOSED, assertFailsWith<ToolkitException> { r.get(s.busId) }.code)
         assertTrue(r.all().isEmpty())
@@ -71,10 +72,10 @@ internal class BusRegistryTest {
     fun open_failureIsNotRegistered() = runTest {
         val r = registry()
         connector.openError = ToolkitException(ErrorCode.IO, "x")
-        assertFailsWith<ToolkitException> { r.open(device(), NativeConfig(500000), false, SessionOwner.DART) }
+        assertFailsWith<ToolkitException> { r.open(device(), NativeConfig(500000), false, dartOwner) }
         assertTrue(r.all().isEmpty())
         connector.openError = null
-        val s = r.open(device(), NativeConfig(500000), false, SessionOwner.DART)
+        val s = r.open(device(), NativeConfig(500000), false, dartOwner)
         assertEquals(2, s.busId)
         s.close()
     }
@@ -84,8 +85,8 @@ internal class BusRegistryTest {
         val r = registry()
         val ended = mutableListOf<Long>()
         r.addTerminationListener { ended += it.busId }
-        val plain = r.open(device(), NativeConfig(500000), false, SessionOwner.DART)
-        val auto = r.open(device("/dev/bus/usb/001/003"), NativeConfig(500000), true, SessionOwner.DART)
+        val plain = r.open(device(), NativeConfig(500000), false, dartOwner)
+        val auto = r.open(device("/dev/bus/usb/001/003"), NativeConfig(500000), true, dartOwner)
         r.onDeviceEvent(DeviceEvent(DeviceEventType.PERMISSION_DENIED, device()))
         r.onDeviceEvent(DeviceEvent(DeviceEventType.DETACHED, device()))
         r.onDeviceEvent(DeviceEvent(DeviceEventType.DETACHED, device("/dev/bus/usb/001/003")))

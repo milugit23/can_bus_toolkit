@@ -14,7 +14,7 @@ final class ObdEcuResponses<T> {
   /// Creates a response set.
   ///
   /// ```dart
-  /// const ObdEcuResponses({0x7E8: 'WVWZZZ1KZAW000001'});
+  /// const ObdEcuResponses({0x7E8: 'TESTVIN0000000001'});
   /// ```
   const ObdEcuResponses(this.byEcu);
 

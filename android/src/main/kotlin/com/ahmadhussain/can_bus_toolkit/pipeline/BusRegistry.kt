@@ -57,9 +57,14 @@ class BusRegistry(
             if (!device.hasPermission) {
                 throw ToolkitException(ErrorCode.PERMISSION_DENIED, "No USB permission for ${device.deviceName}")
             }
-            val existing = sessions.values.firstOrNull { it.deviceName == device.deviceName && !it.isClosed }
+            val existing = sessions.values.firstOrNull {
+                !it.isClosed && (
+                    it.deviceName == device.deviceName ||
+                        (it.isWaitingForDevice && it.identity.matches(device.vendorId, device.productId, device.serialNumber))
+                    )
+            }
             if (existing != null) {
-                if (existing.hasOwner(owner)) {
+                if (existing.hasOwner(owner) || (owner is SessionOwner.Engine && existing.hasEngineOwner())) {
                     throw ToolkitException(ErrorCode.ALREADY_OPEN, "${device.displayName} is already open")
                 }
                 if (existing.config != config) {
@@ -68,8 +73,9 @@ class BusRegistry(
                         "${device.displayName} is in use with a different configuration (${existing.config})",
                     )
                 }
-                existing.retain(owner)
-                return@withLock existing
+                if (existing.tryRetain(owner)) return@withLock existing
+                // It is closing (its last owner just left): finish that, then open fresh.
+                existing.close()
             }
             Capabilities.forType(device.adapterType).check(config)
             val id = ids.incrementAndGet()
@@ -96,7 +102,7 @@ class BusRegistry(
 
     fun all(): List<CanBusSession> = sessions.values.toList()
 
-    /** Releases [owner] on every session, e.g. when a Flutter engine detaches. */
+    /** Releases [owner] on every session, e.g. when a Flutter engine detaches or hot-restarts. */
     suspend fun releaseAll(owner: SessionOwner) {
         for (s in sessions.values) if (s.hasOwner(owner)) s.release(owner)
     }

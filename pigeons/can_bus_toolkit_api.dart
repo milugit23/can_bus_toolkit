@@ -277,7 +277,12 @@ abstract class CanUsbHostApi {
 
   BackgroundLoggingStatusMsg backgroundLoggingStatus();
 
+  @async
   String logDirectory();
+
+  /// Releases every bus this engine opened (used after a Dart hot restart).
+  @async
+  void resetEngine();
 }
 
 @EventChannelApi()

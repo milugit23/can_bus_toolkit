@@ -84,6 +84,8 @@ kotlin {
 }
 
 dependencies {
+    // Same version the Flutter embedding already brings in; used for ContextCompat.registerReceiver.
+    implementation("androidx.core:core:1.13.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     testImplementation("org.jetbrains.kotlin:kotlin-test")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")

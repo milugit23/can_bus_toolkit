@@ -43,6 +43,15 @@ final class PigeonUsbPlatform implements UsbPlatform {
   Stream<BusStateUpdate>? _busStates;
   Stream<BusStatisticsUpdate>? _statistics;
 
+  Future<void>? _reset;
+
+  @override
+  Future<void> prepareForOpen() =>
+      _reset ??= guardPlatform(_host.resetEngine).catchError((Object e) {
+        _reset = null;
+        throw e;
+      });
+
   @override
   Future<OpenResult> open(
     String deviceName,

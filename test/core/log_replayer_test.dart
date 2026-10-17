@@ -71,7 +71,7 @@ void main() {
         records: _records([0, 1000, 5000]),
         asFastAsPossible: true,
       ).start();
-      async.flushMicrotasks();
+      async.elapse(const Duration(milliseconds: 1));
       expect(seen, hasLength(3));
     });
   });

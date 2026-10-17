@@ -271,7 +271,11 @@ final class VirtualCanBus implements CanBus {
       reason: 'closed',
     );
     _state.add(_currentState);
-    await Future.wait([_frames.close(), _state.close(), _statistics.close()]);
+    // Not awaited: a broadcast close() does not complete while a listener is paused
+    // (for example inside `await for`), which would deadlock close().
+    unawaited(_frames.close());
+    unawaited(_state.close());
+    unawaited(_statistics.close());
   }
 
   void _receive(CanFrame frame) {

@@ -7,14 +7,14 @@ import android.content.IntentFilter
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Build
+import androidx.core.content.ContextCompat
 
+/**
+ * Registers [receiver] as not exported on every API level. Below API 33 ContextCompat
+ * protects it with a signature-level permission, so other apps cannot send to it.
+ */
 internal fun Context.registerNotExportedReceiver(receiver: BroadcastReceiver, filter: IntentFilter) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-    } else {
-        @Suppress("UnspecifiedRegisterReceiverFlag")
-        registerReceiver(receiver, filter)
-    }
+    ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
 }
 
 internal fun Intent.usbDeviceExtra(): UsbDevice? =

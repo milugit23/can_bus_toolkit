@@ -1070,7 +1070,9 @@ interface CanUsbHostApi {
   suspend fun startBackgroundLogging(request: BackgroundLoggingRequestMsg): String
   suspend fun stopBackgroundLogging(): String?
   fun backgroundLoggingStatus(): BackgroundLoggingStatusMsg
-  fun logDirectory(): String
+  suspend fun logDirectory(): String
+  /** Releases every bus this engine opened (used after a Dart hot restart). */
+  suspend fun resetEngine()
 
   companion object {
     /** The codec used by CanUsbHostApi. */
@@ -1327,12 +1329,32 @@ interface CanUsbHostApi {
         val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.can_bus_toolkit.CanUsbHostApi.logDirectory$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { _, reply ->
-            val wrapped: List<Any?> = try {
-              listOf(api.logDirectory())
-            } catch (exception: Throwable) {
-              CanBusToolkitApiPigeonUtils.wrapError(exception)
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.logDirectory())
+              } catch (exception: Throwable) {
+                CanBusToolkitApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
             }
-            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.can_bus_toolkit.CanUsbHostApi.resetEngine$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                api.resetEngine()
+                listOf(null)
+              } catch (exception: Throwable) {
+                CanBusToolkitApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
           }
         } else {
           channel.setMessageHandler(null)

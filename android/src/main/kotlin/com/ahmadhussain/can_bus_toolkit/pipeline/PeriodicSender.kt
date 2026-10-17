@@ -29,12 +29,14 @@ class PeriodicSender(
     private val tasks = HashMap<Long, Task>()
     private val ids = AtomicLong(0)
     private var paused = false
+    private var stopped = false
 
     @Synchronized
     fun start(frame: NativeFrame, periodMicros: Long): Long {
         if (periodMicros < MIN_PERIOD_MICROS) {
             throw ToolkitException(ErrorCode.CONFIG, "Period must be at least 1 ms")
         }
+        if (stopped) throw ToolkitException(ErrorCode.CLOSED, "Bus is closed")
         val id = ids.incrementAndGet()
         val task = Task(frame, periodMicros * 1000, null)
         tasks[id] = task
@@ -61,8 +63,10 @@ class PeriodicSender(
         tasks.values.forEach { if (it.job == null) it.job = launch(it) }
     }
 
+    /** Stops every task; later [start] calls fail with CLOSED. */
     @Synchronized
     fun stopAll() {
+        stopped = true
         tasks.values.forEach { it.job?.cancel() }
         tasks.clear()
     }

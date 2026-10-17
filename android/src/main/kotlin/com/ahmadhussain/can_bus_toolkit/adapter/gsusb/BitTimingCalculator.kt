@@ -41,7 +41,8 @@ object BitTimingCalculator {
         var bestScore = Long.MAX_VALUE
         val inc = c.brpInc.coerceAtLeast(1)
         var brp = c.brpMin.coerceAtLeast(1)
-        while (brp <= c.brpMax) {
+        val brpMax = minOf(c.brpMax, MAX_BRP)
+        while (brp <= brpMax) {
             val total = Math.round(c.fclk.toDouble() / (brp.toDouble() * bitrate)).toInt()
             val tsegSum = total - 1
             if (tsegSum >= c.tseg1Min + c.tseg2Min && tsegSum <= c.tseg1Max + c.tseg2Max) {
@@ -72,6 +73,8 @@ object BitTimingCalculator {
         }
         return best?.takeIf { Math.abs(it.bitrate(c.fclk) - bitrate) / bitrate < MAX_RATE_ERROR }
     }
+
+    private const val MAX_BRP = 1024
 
     /** CAN allows roughly 0.5 % total oscillator tolerance; reject worse matches. */
     private const val MAX_RATE_ERROR = 0.005

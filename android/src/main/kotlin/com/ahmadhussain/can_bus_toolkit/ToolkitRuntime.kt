@@ -13,6 +13,8 @@ import com.ahmadhussain.can_bus_toolkit.pipeline.FrameBatch
 import com.ahmadhussain.can_bus_toolkit.pipeline.SessionListener
 import com.ahmadhussain.can_bus_toolkit.usb.DeviceTable
 import com.ahmadhussain.can_bus_toolkit.usb.UsbDeviceManager
+import android.util.Log
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,24 +28,39 @@ import kotlinx.coroutines.launch
  */
 internal object ToolkitRuntime {
     val deviceTable = DeviceTable()
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** Process-wide work. A failing job is logged (no frame data) and never kills the process. */
+    val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e ->
+            Log.w("can_bus_toolkit", "Background task failed: ${e.javaClass.simpleName}")
+        },
+    )
 
-    /** Forwards session output to the currently attached Flutter engine, if any. Main thread. */
+    /** A sink registered by one engine; only that engine can clear it. */
+    class Sink<T>(val owner: Any, val deliver: (T) -> Unit)
+
+    /** Forwards session output to the most recently attached Flutter engine. Main thread. */
     object Events : SessionListener {
-        @Volatile var frames: ((FrameBatch) -> Unit)? = null
-        @Volatile var states: ((BusStateEvent) -> Unit)? = null
-        @Volatile var statistics: ((BusStatistics) -> Unit)? = null
+        @Volatile var frames: Sink<FrameBatch>? = null
+        @Volatile var states: Sink<BusStateEvent>? = null
+        @Volatile var statistics: Sink<BusStatistics>? = null
+
+        /** Clears the sinks that [owner] registered, leaving other engines' sinks alone. */
+        fun clear(owner: Any) {
+            if (frames?.owner === owner) frames = null
+            if (states?.owner === owner) states = null
+            if (statistics?.owner === owner) statistics = null
+        }
 
         override fun onFrames(batch: FrameBatch) {
-            frames?.invoke(batch)
+            frames?.deliver?.invoke(batch)
         }
 
         override fun onState(event: BusStateEvent) {
-            states?.invoke(event)
+            states?.deliver?.invoke(event)
         }
 
         override fun onStatistics(stats: BusStatistics) {
-            statistics?.invoke(stats)
+            statistics?.deliver?.invoke(stats)
         }
     }
 

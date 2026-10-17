@@ -36,8 +36,18 @@ interface SessionListener {
     fun onStatistics(stats: BusStatistics)
 }
 
-/** Who keeps a session open. The session closes when the last owner releases it. */
-enum class SessionOwner { DART, LOGGING }
+/**
+ * Who keeps a session open. The session closes when the last owner releases it. Each
+ * Flutter engine (plugin instance) is its own owner, so one engine detaching never
+ * closes buses another engine opened.
+ */
+sealed class SessionOwner {
+    /** Background logging. */
+    object Logging : SessionOwner()
+
+    /** One Flutter engine. */
+    class Engine : SessionOwner()
+}
 
 /** Identifies "the same adapter" across re-plugging (the device path changes). */
 data class DeviceIdentity(val vendorId: Int, val productId: Int, val serialNumber: String?) {
@@ -102,12 +112,16 @@ class CanBusSession(
     @Volatile var frameTap: ((NativeFrame) -> Unit)? = null
 
     private val owners = HashSet<SessionOwner>()
+    private var closing = false
     private val statistics = StatisticsCollector(busId, config.bitrate, startNanos)
     private val batcher = FrameBatcher(busId, scope, deliveryDispatcher, listener::onFrames)
     private val periodic = PeriodicSender(scope, nanoTime) { send(it) }
-    private var statisticsJob: Job? = null
+    @Volatile private var statisticsJob: Job? = null
 
     val isClosed: Boolean get() = closed
+
+    /** Waiting for the adapter to be attached again (auto-reconnect). */
+    val isWaitingForDevice: Boolean get() = waitingForDevice
 
     /** Connects and opens the adapter. On failure the session is terminated and the error rethrown. */
     suspend fun start() {
@@ -118,12 +132,15 @@ class CanBusSession(
                 terminateLocked(BusState.DISCONNECTED, e.message)
                 throw e
             }
-        }
-        statisticsJob = scope.launch {
-            while (isActive) {
-                delay(statisticsIntervalMs)
-                val snapshot = statistics.snapshot(nanoTime(), batcher.droppedFrames)
-                withContext(deliveryDispatcher) { listener.onStatistics(snapshot) }
+            // Inside the lock so a termination racing with start always sees the job.
+            if (!closed) {
+                statisticsJob = scope.launch {
+                    while (isActive) {
+                        delay(statisticsIntervalMs)
+                        val snapshot = statistics.snapshot(nanoTime(), batcher.droppedFrames)
+                        withContext(deliveryDispatcher) { listener.onStatistics(snapshot) }
+                    }
+                }
             }
         }
     }
@@ -132,13 +149,23 @@ class CanBusSession(
         owners += owner
     }
 
+    /** Adds [owner] unless the session is closing or closed. */
+    @Synchronized fun tryRetain(owner: SessionOwner): Boolean {
+        if (closing || closed) return false
+        owners += owner
+        return true
+    }
+
     @Synchronized fun hasOwner(owner: SessionOwner) = owner in owners
+
+    @Synchronized fun hasEngineOwner() = owners.any { it is SessionOwner.Engine }
 
     /** Releases [owner]; closes the session when no owner is left. */
     suspend fun release(owner: SessionOwner) {
         val last = synchronized(this) {
             owners -= owner
-            owners.isEmpty()
+            if (owners.isEmpty()) closing = true
+            closing
         }
         if (last) close()
     }
@@ -287,7 +314,8 @@ class CanBusSession(
         synchronized(this) {
             if (event == lastEmitted) return
             lastEmitted = event
+            // Launched under the lock: delivery order (FIFO dispatcher) matches emit order.
+            scope.launch(deliveryDispatcher) { listener.onState(event) }
         }
-        scope.launch(deliveryDispatcher) { listener.onState(event) }
     }
 }

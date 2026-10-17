@@ -20,12 +20,21 @@ import kotlinx.coroutines.launch
  * Foreground service (type connectedDevice) that keeps the process alive while
  * [BackgroundLogging] writes a candump log. Shows a persistent notification with the
  * frame count and a stop action. Declared by the app, not the plugin (docs/PLAN.md Q4).
+ *
+ * The service always calls startForeground first (Android requires it after
+ * startForegroundService), then stops itself if logging is no longer running. It is never
+ * stopped from outside before onStartCommand ran: [BackgroundLogging] calls [requestStop].
  */
 class BackgroundLoggingService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
     private val updater = object : Runnable {
         override fun run() {
+            val logging = ToolkitRuntime.loggingOrNull()
+            if (logging == null || !logging.status().isRunning) {
+                stopNow()
+                return
+            }
             notificationManager().notify(NOTIFICATION_ID, buildNotification())
             handler.postDelayed(this, UPDATE_INTERVAL_MS)
         }
@@ -33,19 +42,30 @@ class BackgroundLoggingService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val logging = ToolkitRuntime.loggingOrNull()
-        if (logging == null || intent?.action == ACTION_STOP) {
-            logging?.let { ToolkitRuntime.scope.launch { it.stop() } }
+        createChannel()
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+            } else {
+                startForeground(NOTIFICATION_ID, buildNotification())
+            }
+        } catch (e: Exception) {
+            // SecurityException (missing prerequisites) or a manifest without the type.
+            ToolkitRuntime.loggingOrNull()?.let { ToolkitRuntime.scope.launch { it.stop() } }
             stopSelf()
             return START_NOT_STICKY
         }
-        createChannel()
-        val notification = buildNotification()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        val logging = ToolkitRuntime.loggingOrNull()
+        if (logging == null || intent?.action == ACTION_STOP || !logging.status().isRunning) {
+            if (intent?.action == ACTION_STOP) logging?.let { ToolkitRuntime.scope.launch { it.stop() } }
+            stopNow()
+            return START_NOT_STICKY
         }
         handler.removeCallbacks(updater)
         handler.postDelayed(updater, UPDATE_INTERVAL_MS)
@@ -54,10 +74,17 @@ class BackgroundLoggingService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(updater)
+        if (instance === this) instance = null
         ToolkitRuntime.loggingOrNull()?.let { logging ->
             if (logging.status().isRunning) ToolkitRuntime.scope.launch { logging.stop() }
         }
         super.onDestroy()
+    }
+
+    private fun stopNow() {
+        handler.removeCallbacks(updater)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     private fun buildNotification(): Notification {
@@ -103,5 +130,16 @@ class BackgroundLoggingService : Service() {
         const val CHANNEL_ID = "can_bus_toolkit_logging"
         private const val NOTIFICATION_ID = 0x4341
         private const val UPDATE_INTERVAL_MS = 2000L
+
+        @Volatile private var instance: BackgroundLoggingService? = null
+
+        /**
+         * Stops the running service. A service that was started but has not reached
+         * onStartCommand yet stops itself there, because logging is no longer running.
+         */
+        fun requestStop() {
+            val service = instance ?: return
+            service.handler.post { service.stopNow() }
+        }
     }
 }

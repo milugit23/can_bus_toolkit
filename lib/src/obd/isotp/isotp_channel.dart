@@ -38,13 +38,23 @@ final class IsoTpChannel {
     this.isExtended = false,
     this.options = const IsoTpOptions(),
   }) {
+    if (options.blockSize < 0 || options.blockSize > 0xFF) {
+      throw CanConfigException('blockSize must be 0-255');
+    }
+    if (options.paddingByte < 0 || options.paddingByte > 0xFF) {
+      throw CanConfigException('paddingByte must be 0-255');
+    }
     _receiver = IsoTpReceiver(
       options: options,
-      sendFlowControl: _sendRaw,
+      sendFlowControl: _sendFlowControl,
       onMessage: _onMessage,
       onError: _onError,
     );
-    _subscription = bus.frames.listen(_onFrame);
+    // The channel closes itself when the bus closes, so pending requests fail at once.
+    _subscription = bus.frames.listen(
+      _onFrame,
+      onDone: () => unawaited(close()),
+    );
   }
 
   /// Bus the channel runs on.
@@ -66,6 +76,7 @@ final class IsoTpChannel {
   late final StreamSubscription<CanFrame> _subscription;
   final StreamController<Uint8List> _messages = StreamController.broadcast();
   final SerialLock _sendLock = SerialLock();
+  final SerialLock _requestLock = SerialLock();
   Completer<List<int>>? _flowControl;
   final List<List<int>> _queuedFlowControl = [];
   bool _transmitting = false;
@@ -92,12 +103,16 @@ final class IsoTpChannel {
   /// await tp.send(Uint8List.fromList([0x3E, 0x00]));
   /// ```
   Future<void> send(Uint8List payload) {
-    _checkOpen();
-    final frames = IsoTpPci.segment(payload, options);
-    return _sendLock.run(() => _transmit(frames));
+    // Async so validation errors reach the returned future, not the caller's stack.
+    return Future.sync(() {
+      _checkOpen();
+      final frames = IsoTpPci.segment(payload, options);
+      return _sendLock.run(() => _transmit(frames));
+    });
   }
 
-  /// Sends [payload] and returns the next message received from [rxId].
+  /// Sends [payload] and returns the next message received from [rxId]. Concurrent
+  /// calls run one after another, so each gets its own response.
   ///
   /// ```dart
   /// final vin = await tp.request(Uint8List.fromList([0x09, 0x02]));
@@ -105,17 +120,19 @@ final class IsoTpChannel {
   Future<Uint8List> request(
     Uint8List payload, {
     Duration timeout = const Duration(seconds: 1),
-  }) async {
+  }) => _requestLock.run(() async {
     _checkOpen();
     _unclaimed.clear();
     final completer = _response = Completer<Uint8List>();
+    // Errors delivered while still sending must not count as unhandled.
+    completer.future.ignore();
     try {
       await send(payload);
-      return await waitForResponse(completer, timeout);
+      return await _waitForResponse(completer, timeout);
     } finally {
       if (identical(_response, completer)) _response = null;
     }
-  }
+  });
 
   /// Returns the next received message: one that arrived since the last [request]
   /// while nobody was waiting, or the next one to arrive. Used by clients that wait
@@ -130,14 +147,23 @@ final class IsoTpChannel {
     _checkOpen();
     if (_unclaimed.isNotEmpty) return _unclaimed.removeAt(0);
     final completer = _response = Completer<Uint8List>();
+    completer.future.ignore();
     try {
-      return await waitForResponse(completer, timeout);
+      return await _waitForResponse(completer, timeout);
     } finally {
       if (identical(_response, completer)) _response = null;
     }
   }
 
-  /// Stops listening. Pending operations fail with [CanBusClosedException].
+  /// Whether [close] was called or the bus closed.
+  ///
+  /// ```dart
+  /// if (!tp.isClosed) await tp.send(payload);
+  /// ```
+  bool get isClosed => _closed;
+
+  /// Stops listening. Pending operations fail with [CanBusClosedException]. Called
+  /// automatically when the bus closes.
   ///
   /// ```dart
   /// await tp.close();
@@ -157,8 +183,7 @@ final class IsoTpChannel {
     unawaited(_messages.close());
   }
 
-  /// Waits on [completer] with [timeout].
-  Future<Uint8List> waitForResponse(
+  Future<Uint8List> _waitForResponse(
     Completer<Uint8List> completer,
     Duration timeout,
   ) => completer.future.timeout(
@@ -218,7 +243,11 @@ final class IsoTpChannel {
         _checkOpen();
         final last = next == frames.length - 1;
         final endsBlock = blockSize != 0 && sent == blockSize - 1;
-        if (!last && endsBlock) pendingFc = _expectFlowControl();
+        if (!last && endsBlock) {
+          // A duplicate FC queued during the block must not start the next block.
+          _queuedFlowControl.clear();
+          pendingFc = _expectFlowControl();
+        }
         await _sendRaw(frames[next]);
         next++;
         sent++;
@@ -231,7 +260,9 @@ final class IsoTpChannel {
     if (_queuedFlowControl.isNotEmpty) {
       return Future.value(_queuedFlowControl.removeAt(0));
     }
-    return (_flowControl = Completer<List<int>>()).future;
+    final completer = _flowControl = Completer<List<int>>();
+    completer.future.ignore();
+    return completer.future;
   }
 
   Future<List<int>> _awaitFlowControl(
@@ -248,6 +279,21 @@ final class IsoTpChannel {
 
   Future<void> _sendRaw(List<int> data) =>
       bus.send(CanFrame(id: txId, data: data, isExtended: isExtended));
+
+  void _sendFlowControl(List<int> frame) {
+    unawaited(
+      _sendRaw(frame).catchError((Object e) {
+        // Listen-only, closed or detached bus: abort the reception now instead of
+        // reporting a misleading N_Cr timeout later.
+        _receiver.reset();
+        _onError(
+          e is CanException
+              ? e
+              : CanException('Flow control send failed', cause: e),
+        );
+      }),
+    );
+  }
 
   void _onFrame(CanFrame f) {
     if (f.direction != CanDirection.rx || f.isError || f.isRtr) return;

@@ -60,6 +60,9 @@ abstract final class CanUsb {
   /// `connecting` and resumes with the same configuration, filters and periodic tasks
   /// when the same adapter is attached again and USB permission is available.
   ///
+  /// If background logging already holds [device] with the same [config], the bus is
+  /// shared with it and follows the logging session (no auto-reconnect).
+  ///
   /// Throws [CanPermissionDeniedException] without permission,
   /// [CanDeviceDisconnectedException] if the device is gone, [CanConfigException] for
   /// options the adapter does not support, and [CanException] if the device is already
@@ -85,7 +88,7 @@ abstract final class CanUsb {
         '${device.displayName} does not support loopback',
       );
     }
-    return UsbCanBus.open(
+    return openUsbCanBus(
       UsbPlatform.instance,
       device,
       config,

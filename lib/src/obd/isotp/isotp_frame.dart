@@ -52,7 +52,9 @@ abstract final class IsoTpPci {
   static int encodeStMin(Duration d) {
     final us = d.inMicroseconds;
     if (us <= 0) return 0;
-    if (us < 1000) {
+    // 100-900 us map to 0xF1-0xF9; anything above 900 us needs a whole millisecond
+    // so the encoded value is never below the requested minimum.
+    if (us <= 900) {
       final hundreds = (us / 100).ceil().clamp(1, 9);
       return 0xF0 + hundreds;
     }

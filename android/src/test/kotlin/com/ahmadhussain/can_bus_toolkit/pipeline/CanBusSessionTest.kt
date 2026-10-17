@@ -34,6 +34,7 @@ internal class RecordingListener : SessionListener {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class CanBusSessionTest {
+    private val dartOwner = SessionOwner.Engine()
     private val connector = FakeConnector()
     private val listener = RecordingListener()
     private val terminated = mutableListOf<CanBusSession>()
@@ -260,13 +261,13 @@ internal class CanBusSessionTest {
     fun owners_closeWhenLastIsReleased() = runTest {
         val s = session()
         s.start()
-        s.retain(SessionOwner.DART)
-        s.retain(SessionOwner.LOGGING)
-        assertTrue(s.hasOwner(SessionOwner.DART))
-        s.release(SessionOwner.DART)
+        s.retain(dartOwner)
+        s.retain(SessionOwner.Logging)
+        assertTrue(s.hasOwner(dartOwner))
+        s.release(dartOwner)
         assertFalse(s.isClosed)
-        assertFalse(s.hasOwner(SessionOwner.DART))
-        s.release(SessionOwner.LOGGING)
+        assertFalse(s.hasOwner(dartOwner))
+        s.release(SessionOwner.Logging)
         assertTrue(s.isClosed)
     }
 

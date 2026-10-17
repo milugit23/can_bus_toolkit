@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:clock/clock.dart';
 import 'package:meta/meta.dart';
 
 import '../../core/can_bitrate.dart';
@@ -85,8 +86,12 @@ final class ObdClient {
     this.responsePendingTimeout = const Duration(milliseconds: 5000),
     this.isoTp = const IsoTpOptions(),
     this.allowWrites = false,
+    this.maxResponsePending = 20,
   }) {
-    _subscription = bus.frames.listen(_onFrame);
+    _subscription = bus.frames.listen(
+      _onFrame,
+      onDone: () => unawaited(close()),
+    );
   }
 
   /// Bus the client runs on.
@@ -109,6 +114,17 @@ final class ObdClient {
 
   /// Whether [clearDtcs] is allowed.
   final bool allowWrites;
+
+  /// "Response pending" (NRC 0x78) answers accepted per request before the request
+  /// ends; protects against an ECU that keeps answering 0x78.
+  final int maxResponsePending;
+
+  /// Whether [close] was called or the bus closed.
+  ///
+  /// ```dart
+  /// if (!obd.isClosed) await obd.readPid(0x0C);
+  /// ```
+  bool get isClosed => _closed;
 
   late final StreamSubscription<CanFrame> _subscription;
   final Map<int, IsoTpReceiver> _receivers = {};
@@ -161,28 +177,34 @@ final class ObdClient {
     }
     for (final bitrate in [...withTraffic, ...silent]) {
       final bus = await openBus(bitrate, listenOnly: false);
-      for (final addressing in ObdAddressing.values) {
-        final client = ObdClient(
-          bus,
-          addressing: addressing,
-          responseTimeout: attemptTimeout,
-          isoTp: isoTp,
-        );
-        try {
-          final r = await client.readPid(0x00);
-          return ObdDetection(
-            bitrate: bitrate,
+      var keep = false;
+      try {
+        for (final addressing in ObdAddressing.values) {
+          final client = ObdClient(
+            bus,
             addressing: addressing,
-            bus: bus,
-            ecus: r.byEcu.keys.toSet(),
+            responseTimeout: attemptTimeout,
+            isoTp: isoTp,
           );
-        } on CanTimeoutException {
-          // Nothing answered with this addressing.
-        } finally {
-          await client.close();
+          try {
+            final r = await client.readPid(0x00);
+            keep = true;
+            return ObdDetection(
+              bitrate: bitrate,
+              addressing: addressing,
+              bus: bus,
+              ecus: r.byEcu.keys.toSet(),
+            );
+          } on CanTimeoutException {
+            // Nothing answered with this addressing.
+          } finally {
+            await client.close();
+          }
         }
+      } finally {
+        // Any failure (bus-off, detach, config) must not leave the adapter open.
+        if (!keep) await bus.close();
       }
-      await bus.close();
     }
     return null;
   }
@@ -267,7 +289,7 @@ final class ObdClient {
         } on CanTimeoutException {
           continue;
         }
-        final now = DateTime.now();
+        final now = clock.now();
         for (final e in r.byEcu.entries) {
           yield ObdPidSample(ecu: e.key, value: e.value, time: now);
         }
@@ -349,10 +371,10 @@ final class ObdClient {
   /// Vehicle identification number (mode 09 PID 02).
   ///
   /// ```dart
-  /// print((await obd.readVin()).first); // WVWZZZ1KZAW000001
+  /// print((await obd.readVin()).first); // TESTVIN0000000001
   /// ```
   Future<ObdEcuResponses<String>> readVin() async {
-    final answers = await _query([0x09, 0x02], _pidMatcher(0x49, 0x02), 'VIN');
+    final answers = await _query([0x09, 0x02], _mode09Matcher(0x02), 'VIN');
     return ObdEcuResponses(
       _sorted({for (final e in answers.entries) e.key: _vinFrom(e.value)}),
     );
@@ -366,7 +388,7 @@ final class ObdClient {
   Future<ObdEcuResponses<List<String>>> readCalibrationIds() async {
     final answers = await _query(
       [0x09, 0x04],
-      _pidMatcher(0x49, 0x04),
+      _mode09Matcher(0x04),
       'calibration IDs',
     );
     return ObdEcuResponses(
@@ -385,7 +407,7 @@ final class ObdClient {
   Future<ObdEcuResponses<String>> readEcuName() async {
     final answers = await _query(
       [0x09, 0x0A],
-      _pidMatcher(0x49, 0x0A),
+      _mode09Matcher(0x0A),
       'ECU name',
     );
     return ObdEcuResponses(
@@ -426,7 +448,7 @@ final class ObdClient {
     bool Function(Uint8List) match,
     String what,
   ) {
-    if (_closed) throw CanBusClosedException('ObdClient closed');
+    if (_closed) return Future.error(CanBusClosedException('ObdClient closed'));
     return _lock.run(() async {
       if (_closed) throw CanBusClosedException('ObdClient closed');
       final q = _current = _Query(
@@ -435,6 +457,8 @@ final class ObdClient {
         responseTimeout: responseTimeout,
         collectWindow: collectWindow,
         pendingTimeout: responsePendingTimeout,
+        maxPending: maxResponsePending,
+        hardStop: isoTp.nCr,
         isReceiving: () => _receivers.values.any((r) => r.isReceiving),
       );
       try {
@@ -453,11 +477,16 @@ final class ObdClient {
       } finally {
         q.cancel();
         if (identical(_current, q)) _current = null;
+        for (final r in _receivers.values) {
+          r.reset();
+        }
       }
     });
   }
 
   void _onFrame(CanFrame f) {
+    // Idle: do not answer other testers' multi-frame responses with flow control.
+    if (_current == null) return;
     if (f.direction != CanDirection.rx || f.isError || f.isRtr) return;
     if (f.isExtended != addressing.isExtended ||
         !addressing.isResponseId(f.id)) {
@@ -488,6 +517,10 @@ final class ObdClient {
 
   static bool Function(Uint8List) _pidMatcher(int sid, int pid) =>
       (p) => p.length >= 2 && p[0] == sid && p[1] == pid;
+
+  /// Mode 09 answers carry SID, info type and at least one more byte.
+  static bool Function(Uint8List) _mode09Matcher(int infoType) =>
+      (p) => p.length >= 3 && p[0] == 0x49 && p[1] == infoType;
 
   static bool _isRangePid(int pid) => pid % 0x20 == 0;
 
@@ -542,8 +575,11 @@ final class _Query {
     required Duration responseTimeout,
     required this.collectWindow,
     required this.pendingTimeout,
+    required this.maxPending,
+    required this.hardStop,
     required this.isReceiving,
   }) {
+    _completer.future.ignore();
     _deadline = Timer(responseTimeout, _onDeadline);
   }
 
@@ -551,30 +587,37 @@ final class _Query {
   final bool Function(Uint8List) match;
   final Duration collectWindow;
   final Duration pendingTimeout;
+  final int maxPending;
+  final Duration hardStop;
   final bool Function() isReceiving;
   final Map<int, Uint8List> _answers = {};
   final Completer<Map<int, Uint8List>> _completer = Completer();
   Timer? _deadline;
   Timer? _collect;
+  Timer? _hardStop;
   bool _finishing = false;
+  int _pendingCount = 0;
 
   Future<Map<int, Uint8List>> get result => _completer.future;
 
   void onPayload(int ecu, Uint8List p) {
     if (_completer.isCompleted) return;
     if (p.length >= 3 && p[0] == 0x7F && p[1] == sid) {
-      if (p[2] == 0x78) {
-        // Response pending: give this ECU more time.
+      if (p[2] == 0x78 && ++_pendingCount <= maxPending) {
+        // Response pending: give this ECU more time and wait for it again.
         _collect?.cancel();
         _collect = null;
         _deadline?.cancel();
+        _hardStop?.cancel();
+        _hardStop = null;
+        _finishing = false;
         _deadline = Timer(pendingTimeout, _onDeadline);
+        return;
       }
-      return;
+    } else if (match(p)) {
+      _answers[ecu] = p;
+      _collect ??= Timer(collectWindow, _onDeadline);
     }
-    if (!match(p)) return;
-    _answers[ecu] = p;
-    _collect ??= Timer(collectWindow, _onDeadline);
     if (_finishing) _tryFinish();
   }
 
@@ -590,6 +633,7 @@ final class _Query {
   void cancel() {
     _deadline?.cancel();
     _collect?.cancel();
+    _hardStop?.cancel();
   }
 
   void _onDeadline() {
@@ -597,9 +641,14 @@ final class _Query {
     _tryFinish();
   }
 
-  void _tryFinish() {
-    // Let a multi-frame response that is still arriving complete (bounded by N_Cr).
-    if (isReceiving() || _completer.isCompleted) return;
+  void _tryFinish({bool force = false}) {
+    if (_completer.isCompleted) return;
+    // Let a multi-frame response that is still arriving complete, but never wait
+    // longer than one N_Cr period past the deadline.
+    if (!force && isReceiving()) {
+      _hardStop ??= Timer(hardStop, () => _tryFinish(force: true));
+      return;
+    }
     cancel();
     _completer.complete(Map.of(_answers));
   }

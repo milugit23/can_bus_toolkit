@@ -22,7 +22,7 @@ void main() {
     int index = 0,
     ObdAddressing addressing = ObdAddressing.standard11Bit,
     int address = 0x10,
-    String vin = 'WVWZZZ1KZAW000001',
+    String vin = 'TESTVIN0000000001',
     Map<int, List<int>>? pids,
     Map<int, int> pending = const {},
     Map<int, int> negative = const {},
@@ -206,7 +206,7 @@ void main() {
         final obd = ObdClient(tester, addressing: ObdAddressing.extended29Bit);
         final vin = await obd.readVin();
         expect(vin.byEcu.keys.single, 0x18DAF110);
-        expect(vin.first, 'WVWZZZ1KZAW000001');
+        expect(vin.first, 'TESTVIN0000000001');
       }),
     );
 
@@ -304,7 +304,7 @@ void main() {
         setUpNetwork();
         ecu();
         final obd = ObdClient(tester);
-        expect((await obd.readVin()).first, 'WVWZZZ1KZAW000001');
+        expect((await obd.readVin()).first, 'TESTVIN0000000001');
         expect((await obd.readCalibrationIds()).first, ['CAL123456789']);
         expect((await obd.readEcuName()).first, 'ECM-EngineControl');
       }),
@@ -360,7 +360,7 @@ void main() {
           tester,
           responseTimeout: const Duration(milliseconds: 300),
         );
-        expect((await slow.readVin()).first, 'WVWZZZ1KZAW000001');
+        expect((await slow.readVin()).first, 'TESTVIN0000000001');
       }),
     );
 

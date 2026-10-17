@@ -991,3 +991,24 @@ probe before transmit; Q8 keep `sdk: ^3.9.0`.
 - `VECTOR__INDEPENDENT_SIG_MSG` is parsed and dropped.
 - `encode` rejects messages longer than 8 bytes (CAN FD) instead of truncating.
 - `GenSigStartValue` is treated as a raw value (Vector convention).
+
+### Phase 11 review notes
+Three independent reviews (native threading/leaks, security/MASVS, Dart API/timing).
+Behaviour changes worth knowing:
+- Session ownership is per Flutter engine (`SessionOwner.Engine`), so a headless engine
+  detaching no longer closes the UI engine's buses; Dart calls `resetEngine` before its
+  first open so hot restart releases buses of the previous isolate.
+- Background logs live in internal app storage (`files/can_logs`), not external app
+  storage (readable by other apps before Android 10). Disk errors stop logging cleanly.
+- The logging service always calls `startForeground` first and stops itself; the
+  controller never calls `stopService` before the service started.
+- `UdsClient.request` only allows read-only services (0x19, 0x22, 0x23, 0x24, 0x3E) without
+  `allowWrites`. `allowWrites` is documented as a guard against accidents, not access
+  control.
+- `CanLogReplayer` skips OBD-II/UDS diagnostic frames unless `includeDiagnosticFrames`.
+- OBD/UDS requests are bounded: at most `maxResponsePending` 0x78 answers, an N_Cr hard stop
+  for stray multi-frame receptions, and no P2 extension by unrelated messages. Idle
+  `ObdClient`s send no flow control.
+- ISO-TP / OBD / UDS clients close themselves when their bus closes.
+- gs_usb `bt_const` values are range-checked (a hostile adapter could hang `open()`).
+- Example: backups disabled, share warns about VINs, STM32 VCP not in the auto-launch filter.

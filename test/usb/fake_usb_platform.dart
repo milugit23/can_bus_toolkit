@@ -89,6 +89,11 @@ class FakeUsbPlatform implements UsbPlatform {
     registered.add((vendorId, productId, type, name));
   }
 
+  int prepareCalls = 0;
+
+  @override
+  Future<void> prepareForOpen() async => prepareCalls++;
+
   @override
   Future<OpenResult> open(
     String deviceName,

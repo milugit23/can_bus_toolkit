@@ -24,7 +24,7 @@ void main() {
       responsePending: pending,
       negativeResponses: negative,
       dataIdentifiers: {
-        0xF190: 'WVWZZZ1KZAW000001'.codeUnits,
+        0xF190: 'TESTVIN0000000001'.codeUnits,
         0xF18C: [0x12, 0x34],
       },
     )..start();
@@ -42,7 +42,7 @@ void main() {
       final uds = client();
       expect(
         String.fromCharCodes(await uds.readDataByIdentifier(0xF190)),
-        'WVWZZZ1KZAW000001',
+        'TESTVIN0000000001',
       );
       expect(await uds.readDataByIdentifier(0xF18C), [0x12, 0x34]);
     }),
@@ -261,8 +261,21 @@ void main() {
       );
       final r = await uds.request(Uint8List.fromList([0x22, 0xF1, 0x90]));
       expect(r.sublist(0, 3), [0x62, 0xF1, 0x90]);
+      // Routine control is not read-only: blocked without allowWrites ...
       await expectLater(
         uds.request(Uint8List.fromList([0x31, 0x01])),
+        throwsA(isA<CanWriteNotAllowedException>()),
+      );
+      // ... and reaches the ECU with it (which does not support it).
+      final writer = UdsClient(
+        network.createBus(),
+        txId: 0x18DA10F1,
+        rxId: 0x18DAF110,
+        isExtended: true,
+        allowWrites: true,
+      );
+      await expectLater(
+        writer.request(Uint8List.fromList([0x31, 0x01])),
         throwsA(
           isA<UdsNegativeResponseException>().having((e) => e.nrc, 'nrc', 0x11),
         ),

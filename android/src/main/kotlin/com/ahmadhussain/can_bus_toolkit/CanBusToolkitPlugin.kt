@@ -18,40 +18,41 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * Flutter plugin entry point. Registers the Pigeon host API and event streams against the
- * process-wide [ToolkitRuntime]. On engine detach, buses opened from Dart are closed;
- * buses kept by background logging stay open.
+ * Flutter plugin entry point, one instance per Flutter engine. Registers the Pigeon host
+ * API and event streams against the process-wide [ToolkitRuntime]. Each instance owns
+ * the buses it opened: on engine detach only those are released, buses of other engines
+ * and of background logging stay open.
  */
 class CanBusToolkitPlugin : FlutterPlugin {
 
+    private val owner = SessionOwner.Engine()
     private var scope: CoroutineScope? = null
     private var deviceEvents: DeviceEventsHandler? = null
+    private var hostApi: UsbHostApiImpl? = null
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         val runtime = ToolkitRuntime.init(binding.applicationContext)
         val scope = MainScope().also { scope = it }
         val messenger = binding.binaryMessenger
-        CanUsbHostApi.setUp(
-            messenger,
-            UsbHostApiImpl(runtime.devices, ToolkitRuntime.deviceTable, runtime.registry, runtime.logging),
-        )
+        val api = UsbHostApiImpl(runtime.devices, ToolkitRuntime.deviceTable, runtime.registry, runtime.logging, owner)
+        hostApi = api
+        CanUsbHostApi.setUp(messenger, api)
         DeviceEventsStreamHandler.register(messenger, DeviceEventsHandler(scope, runtime.devices.events).also { deviceEvents = it })
-        FrameBatchesStreamHandler.register(messenger, FrameBatchesHandler())
-        BusStatesStreamHandler.register(messenger, BusStatesHandler())
-        StatisticsStreamHandler.register(messenger, StatisticsHandler())
+        FrameBatchesStreamHandler.register(messenger, FrameBatchesHandler(owner))
+        BusStatesStreamHandler.register(messenger, BusStatesHandler(owner))
+        StatisticsStreamHandler.register(messenger, StatisticsHandler(owner))
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        hostApi?.disposed = true
         CanUsbHostApi.setUp(binding.binaryMessenger, null)
         deviceEvents?.onCancel(null)
-        ToolkitRuntime.Events.frames = null
-        ToolkitRuntime.Events.states = null
-        ToolkitRuntime.Events.statistics = null
-        ToolkitRuntime.init(binding.applicationContext).registry.let { registry ->
-            ToolkitRuntime.scope.launch { registry.releaseAll(SessionOwner.DART) }
-        }
+        ToolkitRuntime.Events.clear(owner)
+        val registry = ToolkitRuntime.init(binding.applicationContext).registry
+        ToolkitRuntime.scope.launch { registry.releaseAll(owner) }
         scope?.cancel()
         scope = null
         deviceEvents = null
+        hostApi = null
     }
 }

@@ -1,6 +1,8 @@
-/// Base class for all errors thrown by can_bus_toolkit.
+/// Base class for errors from bus, transport, diagnostic and parsing operations in
+/// can_bus_toolkit. Invalid arguments (a PID above 0xFF, a negative period) are
+/// programming errors and throw [ArgumentError] / [RangeError] as usual in Dart.
 ///
-/// Catch this type to handle every toolkit error in one place:
+/// Catch this type to handle every runtime toolkit error in one place:
 ///
 /// ```dart
 /// try {

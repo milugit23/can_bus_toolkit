@@ -33,9 +33,8 @@ class PermissionRequester(
             val device = intent.usbDeviceExtra() ?: synchronized(this@PermissionRequester) {
                 coordinator.pendingDevices().singleOrNull()?.let { devices[it] }
             } ?: return
-            val granted = usbManager.hasPermission(device) ||
-                intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
-            finish(device, granted)
+            // The OS state is authoritative; the intent extra is not trusted.
+            finish(device, usbManager.hasPermission(device))
         }
     }
 

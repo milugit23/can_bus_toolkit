@@ -168,7 +168,11 @@ abstract final class CandumpLogReader {
     }
     final frameText = match.group(4)!;
     if (frameText.contains('##')) return null;
-    final seconds = int.parse(match.group(1)!);
+    // Bound the seconds so absurd values give a format error, not ArgumentError.
+    final seconds = int.tryParse(match.group(1)!);
+    if (seconds == null || seconds > 8640000000) {
+      throw CandumpFormatException('Timestamp out of range', line, lineNumber);
+    }
     final fraction = match.group(2)!;
     final micros = int.parse(
       fraction.length >= 6

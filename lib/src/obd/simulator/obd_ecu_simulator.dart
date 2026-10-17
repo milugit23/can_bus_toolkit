@@ -11,6 +11,9 @@ import '../uds/uds_types.dart';
 
 /// Computes the key the simulator expects for a security access seed.
 ///
+/// TEST ONLY: the simulator's default (seed XOR 0xFF) is not an OEM algorithm and
+/// provides no security.
+///
 /// ```dart
 /// Uint8List xorKey(Uint8List seed, int level) =>
 ///     Uint8List.fromList([for (final b in seed) b ^ 0xFF]);
@@ -44,7 +47,7 @@ final class ObdEcuSimulator {
   /// [negativeResponses] makes a service always answer with the given NRC.
   ///
   /// ```dart
-  /// ObdEcuSimulator(bus, ecuIndex: 1, vin: '1HGCM82633A004352',
+  /// ObdEcuSimulator(bus, ecuIndex: 1, vin: 'TESTVIN0000000002',
   ///     responsePending: {0x22: 2}, negativeResponses: {0x2E: 0x22});
   /// ```
   ObdEcuSimulator(
@@ -57,7 +60,7 @@ final class ObdEcuSimulator {
     List<Dtc> pendingDtcs = const [Dtc(0x0171)],
     List<Dtc> permanentDtcs = const [],
     List<UdsDtc> udsDtcs = const [UdsDtc(code: 0x012345, status: 0x09)],
-    this.vin = 'WVWZZZ1KZAW000001',
+    this.vin = 'TESTVIN0000000001',
     this.ecuName = 'ECM-EngineControl',
     this.calibrationIds = const ['CAL123456789'],
     Map<int, List<int>>? dataIdentifiers,
@@ -167,6 +170,10 @@ final class ObdEcuSimulator {
   /// ```
   final List<Uint8List> requests = [];
 
+  /// Requests kept in [requests] (oldest dropped first), so a long demo does not grow
+  /// memory without bound.
+  static const maxLoggedRequests = 500;
+
   /// CAN ID the simulator answers on.
   int get responseId => addressing == ObdAddressing.standard11Bit
       ? 0x7E8 + ecuIndex
@@ -205,7 +212,7 @@ final class ObdEcuSimulator {
       (p) => unawaited(_handle(p, functional: false)),
       onError: (Object _) {},
     );
-    _functional = bus.frames.listen((f) {
+    _functional = bus.frames.listen(onDone: () => unawaited(stop()), (f) {
       if (f.direction != CanDirection.rx || f.isError) return;
       if (f.id != addressing.functionalRequestId ||
           f.isExtended != addressing.isExtended) {
@@ -237,6 +244,7 @@ final class ObdEcuSimulator {
 
   Future<void> _handle(Uint8List req, {required bool functional}) async {
     requests.add(req);
+    if (requests.length > maxLoggedRequests) requests.removeAt(0);
     final sid = req[0];
     final nrc = _negative[sid];
     final Uint8List? response = nrc != null

@@ -12,8 +12,13 @@ import 'dbc_signal.dart';
 /// next byte (start bit numbering `byte * 8 + bit`).
 @internal
 abstract final class SignalCodec {
-  /// Bit positions of [s] from MSB to LSB.
-  static List<int> bitPositions(DbcSignal s) {
+  static final Expando<List<int>> _positions = Expando();
+
+  /// Bit positions of [s] from MSB to LSB (computed once per signal).
+  static List<int> bitPositions(DbcSignal s) =>
+      _positions[s] ??= _computePositions(s);
+
+  static List<int> _computePositions(DbcSignal s) {
     final out = List<int>.filled(s.length, 0);
     if (s.byteOrder == DbcByteOrder.intel) {
       for (var k = 0; k < s.length; k++) {

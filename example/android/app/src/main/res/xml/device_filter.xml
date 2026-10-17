@@ -5,8 +5,8 @@
     <usb-device vendor-id="3186" product-id="12" />
     <!-- CANable, slcan firmware 16D0:117E -->
     <usb-device vendor-id="5840" product-id="4478" />
-    <!-- STM32 virtual COM port 0483:5740 (SLCAN clones) -->
-    <usb-device vendor-id="1155" product-id="22336" />
+    <!-- STM32 VCP 0483:5740 is deliberately not listed: many unrelated STM32 devices use
+         it. Such SLCAN clones still work; they just do not auto-launch the app. -->
     <!-- candleLight / gs_usb 1D50:606F -->
     <usb-device vendor-id="7504" product-id="24687" />
 </resources>

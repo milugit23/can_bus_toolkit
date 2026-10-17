@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:meta/meta.dart';
+
 import '../core/can_bus.dart';
 import '../core/can_bus_state.dart';
 import '../core/can_config.dart';
@@ -36,7 +38,7 @@ import 'usb_platform.dart';
 /// // ...
 /// await bus.close();
 /// ```
-final class UsbCanBus implements CanBus, RoutedBus {
+final class UsbCanBus implements CanBus {
   UsbCanBus._(
     this._platform,
     this._router,
@@ -51,8 +53,9 @@ final class UsbCanBus implements CanBus, RoutedBus {
   final BusRouter _router;
 
   /// Native bus handle; unique while the app process runs.
-  @override
   final int busId;
+
+  late final _Routed _routed = _Routed(this);
 
   /// The adapter this bus runs on.
   final UsbCanDevice device;
@@ -83,38 +86,6 @@ final class UsbCanBus implements CanBus, RoutedBus {
   CanBusStatus _current = const CanBusStatus(CanBusState.connecting);
   Future<void>? _closing;
   String? _lostReason;
-
-  /// Opens a bus through [platform]. Used by `CanUsb.open`.
-  static Future<UsbCanBus> open(
-    UsbPlatform platform,
-    UsbCanDevice device,
-    CanConfig config, {
-    required bool autoReconnect,
-  }) async {
-    final router = BusRouter.of(platform)..ensureListening();
-    final OpenResult result;
-    try {
-      result = await platform.open(
-        device.deviceName,
-        config,
-        autoReconnect: autoReconnect,
-      );
-    } catch (_) {
-      router.releaseIfIdle();
-      rethrow;
-    }
-    final bus = UsbCanBus._(
-      platform,
-      router,
-      result.busId,
-      device,
-      config,
-      result.capabilities,
-      autoReconnect,
-    );
-    router.register(bus);
-    return bus;
-  }
 
   @override
   Stream<CanFrame> get frames => _frames.stream;
@@ -209,8 +180,7 @@ final class UsbCanBus implements CanBus, RoutedBus {
     if (isClosed) throw CanBusClosedException('Bus $busId is closed');
   }
 
-  @override
-  void onBatch(RawFrameBatch batch) {
+  void _onBatch(RawFrameBatch batch) {
     if (isClosed) return;
     final decoded = FrameBatchCodec.decode(batch.packed, batch.count);
     final early = _earlyFrames;
@@ -226,8 +196,7 @@ final class UsbCanBus implements CanBus, RoutedBus {
     }
   }
 
-  @override
-  void onState(BusStateUpdate update) {
+  void _onState(BusStateUpdate update) {
     if (isClosed) return;
     final status = update.status;
     if (status.state == CanBusState.disconnected) {
@@ -242,8 +211,7 @@ final class UsbCanBus implements CanBus, RoutedBus {
     _state.add(status);
   }
 
-  @override
-  void onStatistics(BusStatisticsUpdate update) {
+  void _onStatistics(BusStatisticsUpdate update) {
     if (!isClosed) _statistics.add(update.statistics);
   }
 
@@ -281,4 +249,57 @@ final class _UsbPeriodicTask implements PeriodicTask {
       // The bus went away meanwhile; the task is stopped either way.
     }
   }
+}
+
+/// Opens a bus through [platform]. Used by `CanUsb.open`.
+@internal
+Future<UsbCanBus> openUsbCanBus(
+  UsbPlatform platform,
+  UsbCanDevice device,
+  CanConfig config, {
+  required bool autoReconnect,
+}) async {
+  final router = BusRouter.of(platform)..beginOpen();
+  final OpenResult result;
+  try {
+    await platform.prepareForOpen();
+    result = await platform.open(
+      device.deviceName,
+      config,
+      autoReconnect: autoReconnect,
+    );
+  } catch (_) {
+    router.openFailed();
+    rethrow;
+  }
+  final bus = UsbCanBus._(
+    platform,
+    router,
+    result.busId,
+    device,
+    config,
+    result.capabilities,
+    autoReconnect,
+  );
+  router.register(bus._routed);
+  return bus;
+}
+
+/// Connects the router to a bus without making the routing hooks public API.
+final class _Routed implements RoutedBus {
+  _Routed(this._bus);
+
+  final UsbCanBus _bus;
+
+  @override
+  int get busId => _bus.busId;
+
+  @override
+  void onBatch(RawFrameBatch batch) => _bus._onBatch(batch);
+
+  @override
+  void onState(BusStateUpdate update) => _bus._onState(update);
+
+  @override
+  void onStatistics(BusStatisticsUpdate update) => _bus._onStatistics(update);
 }

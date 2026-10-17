@@ -66,6 +66,10 @@ abstract class UsbPlatform {
     String name,
   );
 
+  /// Called before the first [open] of this Dart isolate: releases buses an earlier
+  /// isolate of the same engine left open (hot restart).
+  Future<void> prepareForOpen();
+
   /// Opens a bus on [deviceName].
   Future<OpenResult> open(
     String deviceName,

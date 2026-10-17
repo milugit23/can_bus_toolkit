@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:clock/clock.dart';
+
 import '../../core/can_bus.dart';
 import '../../core/exceptions.dart';
 import '../exceptions.dart';
@@ -12,9 +14,13 @@ import 'uds_types.dart';
 /// UDS (ISO 14229-1) client over ISO-TP with physical addressing.
 ///
 /// Reading services (read DID, read DTC information, tester present) are always
-/// allowed. Services that change ECU state (session control, write DID, clear DTCs,
-/// security access) throw [CanWriteNotAllowedException] unless the client was
-/// created with `allowWrites: true`.
+/// allowed. Every other service, through the typed methods or [request], throws
+/// [CanWriteNotAllowedException] unless the client was created with
+/// `allowWrites: true`.
+///
+/// `allowWrites` protects against accidental state changes; it is not an access
+/// control. Code with access to the bus can still send any frame with
+/// [IsoTpChannel] or `CanBus.send`.
 ///
 /// Negative responses throw [UdsNegativeResponseException]. NRC 0x78 (response
 /// pending) is handled by waiting [p2Star] for the next response, as often as the
@@ -41,6 +47,7 @@ final class UdsClient {
     this.p2Star = const Duration(milliseconds: 5000),
     IsoTpOptions isoTp = const IsoTpOptions(),
     this.allowWrites = false,
+    this.maxResponsePending = 20,
   }) : _channel = IsoTpChannel(
          bus,
          txId: txId,
@@ -58,6 +65,22 @@ final class UdsClient {
   /// Whether state-changing services are allowed.
   final bool allowWrites;
 
+  /// "Response pending" (NRC 0x78) answers accepted per request; protects against an
+  /// ECU that keeps answering 0x78.
+  final int maxResponsePending;
+
+  /// Services that only read: allowed without [allowWrites] in [request].
+  /// ReadDataByIdentifier, ReadMemoryByAddress, ReadScalingDataByIdentifier,
+  /// ReadDTCInformation, TesterPresent.
+  static const readOnlyServices = {0x22, 0x23, 0x24, 0x19, 0x3E};
+
+  /// Whether [close] was called or the bus closed.
+  ///
+  /// ```dart
+  /// if (!uds.isClosed) await uds.testerPresent();
+  /// ```
+  bool get isClosed => _closed || _channel.isClosed;
+
   final IsoTpChannel _channel;
   final SerialLock _lock = SerialLock();
   Timer? _keepAlive;
@@ -66,18 +89,22 @@ final class UdsClient {
   /// Sends a raw request and returns the positive response (including the response
   /// SID). Throws [UdsNegativeResponseException], [CanTimeoutException].
   ///
-  /// Does not check [allowWrites]; prefer the typed methods.
+  /// Services outside [readOnlyServices] need `allowWrites: true` (for example ECU
+  /// reset 0x11, routine control 0x31, communication control 0x28).
   ///
   /// ```dart
   /// final r = await uds.request(Uint8List.fromList([0x22, 0xF1, 0x90]));
   /// ```
-  Future<Uint8List> request(Uint8List payload) {
+  Future<Uint8List> request(Uint8List payload) => Future.sync(() {
     if (payload.isEmpty) {
       throw ArgumentError.value(payload, 'payload', 'must not be empty');
     }
     _checkOpen();
+    if (!readOnlyServices.contains(payload[0])) {
+      _requireWrites('Service 0x${payload[0].toRadixString(16).toUpperCase()}');
+    }
     return _lock.run(() => _exchange(payload));
-  }
+  });
 
   /// Changes the diagnostic session (0x10). With [keepAlive], tester present is
   /// sent every 2 s until [stopTesterPresent] or [close].
@@ -95,7 +122,7 @@ final class UdsClient {
     _requireWrites('diagnosticSessionControl');
     final r = await request(Uint8List.fromList([0x10, session.value]));
     if (r.length < 2 || r[1] != session.value) {
-      throw IsoTpException('Unexpected session control response');
+      throw CanException('Unexpected session control response');
     }
     if (keepAlive) {
       startTesterPresent();
@@ -129,7 +156,10 @@ final class UdsClient {
     _checkOpen();
     _keepAlive?.cancel();
     _keepAlive = Timer.periodic(interval, (_) {
-      if (_closed) return;
+      if (isClosed) {
+        stopTesterPresent();
+        return;
+      }
       unawaited(
         testerPresent(suppressResponse: true).catchError((Object _) {}),
       );
@@ -158,7 +188,7 @@ final class UdsClient {
     _checkDid(did);
     final r = await request(Uint8List.fromList([0x22, did >> 8, did & 0xFF]));
     if (r.length < 3 || ((r[1] << 8) | r[2]) != did) {
-      throw IsoTpException('Response is for a different data identifier');
+      throw CanException('Response is for a different data identifier');
     }
     return r.sublist(3);
   }
@@ -179,7 +209,7 @@ final class UdsClient {
       Uint8List.fromList([0x2E, did >> 8, did & 0xFF, ...data]),
     );
     if (r.length < 3 || ((r[1] << 8) | r[2]) != did) {
-      throw IsoTpException('Response is for a different data identifier');
+      throw CanException('Response is for a different data identifier');
     }
   }
 
@@ -192,7 +222,7 @@ final class UdsClient {
     _checkByte(statusMask, 'statusMask');
     final r = await request(Uint8List.fromList([0x19, 0x01, statusMask]));
     if (r.length < 6) {
-      throw IsoTpException('reportNumberOfDTCByStatusMask response too short');
+      throw CanException('reportNumberOfDTCByStatusMask response too short');
     }
     return UdsDtcCount(
       statusAvailabilityMask: r[2],
@@ -210,7 +240,7 @@ final class UdsClient {
     _checkByte(statusMask, 'statusMask');
     final r = await request(Uint8List.fromList([0x19, 0x02, statusMask]));
     if (r.length < 3) {
-      throw IsoTpException('reportDTCByStatusMask response too short');
+      throw CanException('reportDTCByStatusMask response too short');
     }
     return [
       for (var i = 3; i + 3 < r.length; i += 4)
@@ -268,7 +298,7 @@ final class UdsClient {
     }
     final seedResponse = await request(Uint8List.fromList([0x27, level]));
     if (seedResponse.length < 2 || seedResponse[1] != level) {
-      throw IsoTpException('Unexpected security access seed response');
+      throw CanException('Unexpected security access seed response');
     }
     final seed = seedResponse.sublist(2);
     if (seed.every((b) => b == 0)) return;
@@ -290,18 +320,32 @@ final class UdsClient {
 
   Future<Uint8List> _exchange(Uint8List payload) async {
     final sid = payload[0];
+    var deadline = clock.now().add(p2);
+    var pending = 0;
     var response = await _channel.request(payload, timeout: p2);
     while (true) {
       if (response.length >= 3 && response[0] == 0x7F && response[1] == sid) {
         if (response[2] != 0x78) {
           throw UdsNegativeResponseException(sid, response[2]);
         }
-        response = await _channel.receive(timeout: p2Star);
-        continue;
+        if (++pending > maxResponsePending) {
+          throw CanTimeoutException(
+            'ECU answered "response pending" more than $maxResponsePending times',
+          );
+        }
+        deadline = clock.now().add(p2Star);
+      } else if (response.isNotEmpty && response[0] == sid + 0x40) {
+        return response;
       }
-      if (response.isNotEmpty && response[0] == sid + 0x40) return response;
-      // Unrelated message (for example a late response to an earlier request).
-      response = await _channel.receive(timeout: p2);
+      // Wait again: after 0x78 with a fresh P2*, otherwise (an unrelated message such
+      // as a late answer to an earlier request) only for what is left of the deadline.
+      final remaining = deadline.difference(clock.now());
+      if (remaining <= Duration.zero) {
+        throw CanTimeoutException(
+          'No UDS response to service 0x${sid.toRadixString(16)}',
+        );
+      }
+      response = await _channel.receive(timeout: remaining);
     }
   }
 

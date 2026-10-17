@@ -29,7 +29,12 @@ internal class UsbHostApiImpl(
     private val table: DeviceTable,
     private val registry: BusRegistry,
     private val logging: BackgroundLogging,
+    /** This engine's ownership token; buses opened here are released when it detaches. */
+    private val owner: SessionOwner.Engine,
 ) : CanUsbHostApi {
+
+    /** Set when the engine detaches; an open still in flight then releases its bus. */
+    @Volatile var disposed = false
 
     override fun listDevices(): List<UsbDeviceMsg> = mapErrors { devices.listDevices().map { it.toMsg() } }
 
@@ -47,14 +52,18 @@ internal class UsbHostApiImpl(
             withContext(Dispatchers.IO) {
                 val device = devices.listDevices().firstOrNull { it.deviceName == deviceName }
                     ?: throw ToolkitException(ErrorCode.DISCONNECTED, "Device $deviceName is not attached")
-                val session = registry.open(device, config.toModel(), autoReconnect, SessionOwner.DART)
+                val session = registry.open(device, config.toModel(), autoReconnect, owner)
+                if (disposed) {
+                    session.release(owner)
+                    throw ToolkitException(ErrorCode.CLOSED, "Flutter engine detached during open")
+                }
                 OpenResultMsg(busId = session.busId, capabilities = session.capabilities.toMsg())
             }
         }
 
     override suspend fun close(busId: Long) = mapErrors {
         withContext(Dispatchers.IO) {
-            registry.all().firstOrNull { it.busId == busId }?.release(SessionOwner.DART)
+            registry.all().firstOrNull { it.busId == busId }?.release(owner)
             Unit
         }
     }
@@ -95,5 +104,11 @@ internal class UsbHostApiImpl(
 
     override fun backgroundLoggingStatus(): BackgroundLoggingStatusMsg = mapErrors { logging.status().toMsg() }
 
-    override fun logDirectory(): String = mapErrors { logging.logDirectory().absolutePath }
+    override suspend fun logDirectory(): String = mapErrors {
+        withContext(Dispatchers.IO) { logging.logDirectory().absolutePath }
+    }
+
+    override suspend fun resetEngine() = mapErrors {
+        withContext(Dispatchers.IO) { registry.releaseAll(owner) }
+    }
 }

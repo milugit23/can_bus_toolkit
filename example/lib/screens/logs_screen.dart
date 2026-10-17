@@ -142,6 +142,32 @@ class _LogsScreenState extends State<LogsScreen> {
     }
   }
 
+  Future<void> _share(File file) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Share log?'),
+        content: const Text(
+          'CAN logs can contain the vehicle identification number (VIN) and driving data. '
+          'Only share them with people you trust.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Share'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await SharePlus.instance.share(ShareParams(files: [XFile(file.path)]));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
@@ -246,9 +272,7 @@ class _LogsScreenState extends State<LogsScreen> {
                     IconButton(
                       tooltip: 'Share',
                       icon: const Icon(Icons.share),
-                      onPressed: () => SharePlus.instance.share(
-                        ShareParams(files: [XFile(f.path)]),
-                      ),
+                      onPressed: () => _share(f),
                     ),
                   ],
                 ),

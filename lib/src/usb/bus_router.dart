@@ -49,6 +49,7 @@ final class BusRouter {
   final Map<int, RoutedBus> _buses = {};
   final Map<int, List<void Function(RoutedBus)>> _pending = {};
   final Set<int> _retired = {};
+  int _opening = 0;
   final List<StreamSubscription<Object?>> _subscriptions = [];
 
   /// Whether the native streams are subscribed.
@@ -78,8 +79,22 @@ final class BusRouter {
       );
   }
 
+  /// Marks an open as in flight: subscribes and keeps the subscription even if every
+  /// other bus closes meanwhile. Pair with [register] or [openFailed].
+  void beginOpen() {
+    _opening++;
+    ensureListening();
+  }
+
+  /// The open started with [beginOpen] failed.
+  void openFailed() {
+    _opening--;
+    releaseIfIdle();
+  }
+
   /// Starts routing to [bus] and replays held-back events.
   void register(RoutedBus bus) {
+    if (_opening > 0) _opening--;
     _buses[bus.busId] = bus;
     final pending = _pending.remove(bus.busId);
     if (pending != null) {
@@ -100,7 +115,7 @@ final class BusRouter {
 
   /// Unsubscribes from the native streams if no bus is registered.
   void releaseIfIdle() {
-    if (_buses.isEmpty) {
+    if (_buses.isEmpty && _opening == 0) {
       for (final s in _subscriptions) {
         unawaited(s.cancel());
       }

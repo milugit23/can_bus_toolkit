@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.os.Build
 import com.ahmadhussain.can_bus_toolkit.model.ErrorCode
 import com.ahmadhussain.can_bus_toolkit.model.NativeConfig
@@ -60,12 +61,18 @@ class BackgroundLogging(
 
     init {
         registry.addTerminationListener { session ->
-            if (active?.session === session) ioScope.launch { stop() }
+            // Check under the lock so a newer logging run is never stopped by mistake.
+            ioScope.launch { lock.withLock { if (active?.session === session) stopLocked() } }
         }
     }
 
+    /**
+     * Internal app storage (`files/can_logs`). Not external app storage: before scoped
+     * storage (Android 9 and older) other apps with storage permission could read that,
+     * and logs can contain vehicle identifiers.
+     */
     fun logDirectory(): File {
-        val dir = context.getExternalFilesDir(LOG_DIR) ?: File(context.filesDir, LOG_DIR)
+        val dir = File(context.filesDir, LOG_DIR)
         dir.mkdirs()
         return dir
     }
@@ -82,13 +89,16 @@ class BackgroundLogging(
             ?: throw ToolkitException(ErrorCode.DISCONNECTED, "Device ${request.deviceName} is not attached")
         val filters = FilterSet.of(request.filters)
         val file = File(logDirectory(), sanitizeFileName(request.fileName))
-        val session = registry.open(device, request.config, autoReconnect = false, owner = SessionOwner.LOGGING)
+        val session = registry.open(device, request.config, autoReconnect = false, owner = SessionOwner.Logging)
         val logger: FrameLogger
         try {
             val out = BufferedWriter(OutputStreamWriter(FileOutputStream(file, true), Charsets.US_ASCII))
-            logger = FrameLogger(CandumpFileWriter(out, session.startEpochMicros), filters, ioScope)
+            logger = FrameLogger(CandumpFileWriter(out, session.startEpochMicros), filters, ioScope) {
+                // Disk full or another write error: stop instead of logging into the void.
+                ioScope.launch { stop() }
+            }
         } catch (e: Throwable) {
-            session.release(SessionOwner.LOGGING)
+            session.release(SessionOwner.Logging)
             throw ToolkitException(ErrorCode.IO, "Cannot create log file: ${e.message}", e)
         }
         session.frameTap = logger::offer
@@ -113,25 +123,29 @@ class BackgroundLogging(
         active = null
         a.session.frameTap = null
         a.logger.close()
-        a.session.release(SessionOwner.LOGGING)
-        runCatching { context.stopService(Intent(context, BackgroundLoggingService::class.java)) }
+        a.session.release(SessionOwner.Logging)
+        BackgroundLoggingService.requestStop()
         return a.file.absolutePath
     }
 
     private fun checkManifest() {
         val pm = context.packageManager
         val component = ComponentName(context, BackgroundLoggingService::class.java)
-        val declared = try {
+        val info = try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.getServiceInfo(component, PackageManager.ComponentInfoFlags.of(0))
             } else {
                 @Suppress("DEPRECATION")
                 pm.getServiceInfo(component, 0)
             }
-            true
         } catch (_: PackageManager.NameNotFoundException) {
-            false
+            null
         }
+        val typed = info != null && (
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+                info.foregroundServiceType and ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE != 0
+            )
+        val declared = info != null && typed
         val requested = requestedPermissions()
         val missing = REQUIRED_PERMISSIONS.filter { it !in requested }
         if (!declared || missing.isNotEmpty()) {

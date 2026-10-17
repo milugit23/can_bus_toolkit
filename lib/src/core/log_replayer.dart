@@ -16,6 +16,11 @@ import 'candump.dart';
 /// reactions. Replay onto a bench setup or a [CanBus] that is not connected to a
 /// vehicle unless you know what the frames do.
 ///
+/// Diagnostic frames (OBD-II / UDS request and response IDs: 0x7DF, 0x7E0-0x7EF,
+/// 29-bit 0x18DA....... and 0x18DB....) are skipped unless [includeDiagnosticFrames]
+/// is true, so a recorded "clear DTCs" or "write data" session is not replayed by
+/// accident.
+///
 /// ```dart
 /// final records = CandumpLogReader.parse(logText);
 /// final replayer = CanLogReplayer(bus: bus, records: records, speed: 2);
@@ -35,6 +40,7 @@ final class CanLogReplayer {
     this.speed = 1.0,
     this.asFastAsPossible = false,
     this.loop = false,
+    this.includeDiagnosticFrames = false,
     this.filter,
   }) : records = List.unmodifiable(records) {
     if (!(speed > 0)) {
@@ -56,6 +62,22 @@ final class CanLogReplayer {
 
   /// Start again from the first record after the last one.
   final bool loop;
+
+  /// Also replay OBD-II / UDS diagnostic frames. Off by default.
+  final bool includeDiagnosticFrames;
+
+  /// Whether [frame] uses an OBD-II / UDS diagnostic ID (ISO 15765-4 addressing).
+  ///
+  /// ```dart
+  /// CanLogReplayer.isDiagnosticFrame(CanFrame.standard(0x7DF, [2, 1, 0])); // true
+  /// ```
+  static bool isDiagnosticFrame(CanFrame frame) {
+    if (frame.isExtended) {
+      final top = frame.id & 0x1FFF0000;
+      return top == 0x18DA0000 || top == 0x18DB0000;
+    }
+    return frame.id == 0x7DF || (frame.id >= 0x7E0 && frame.id <= 0x7EF);
+  }
 
   /// Only records for which this returns true are sent. Skipped records still
   /// advance [progress].
@@ -165,10 +187,22 @@ final class CanLogReplayer {
           );
           await _waitUntil(due);
           if (_stopped) return;
+        } else {
+          // Honour pause, and yield to the event loop regularly so a fast replay
+          // (or one whose filter skips everything) cannot starve timers, UI or stop().
+          final resume = _resume;
+          if (resume != null) await resume.future;
+          if (i % 64 == 0) await Future<void>.delayed(Duration.zero);
+          if (_stopped) return;
         }
-        if (!record.frame.isError && (filter?.call(record) ?? true)) {
+        final frame = record.frame;
+        final send =
+            !frame.isError &&
+            (includeDiagnosticFrames || !isDiagnosticFrame(frame)) &&
+            (filter?.call(record) ?? true);
+        if (send) {
           await bus.send(
-            record.frame.copyWith(
+            frame.copyWith(
               direction: CanDirection.tx,
               timestamp: Duration.zero,
             ),
@@ -176,6 +210,9 @@ final class CanLogReplayer {
         }
         if (!_progress.isClosed) _progress.add((i + 1) / records.length);
       }
+      // One event-loop turn per pass, so looping over a log that sends nothing
+      // still lets other code run.
+      await Future<void>.delayed(Duration.zero);
     } while (loop && !_stopped);
   }
 

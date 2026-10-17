@@ -206,7 +206,7 @@ final class DbcDatabase {
     }
     return CanFrame(
       id: msg.id.value,
-      data: data.length > 8 ? data.sublist(0, 8) : data,
+      data: data,
       isExtended: msg.id.isExtended,
     );
   }

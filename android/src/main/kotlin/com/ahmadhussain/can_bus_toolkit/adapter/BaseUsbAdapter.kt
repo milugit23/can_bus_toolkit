@@ -6,11 +6,12 @@ import com.ahmadhussain.can_bus_toolkit.model.NativeFrame
 import com.ahmadhussain.can_bus_toolkit.model.ToolkitException
 import com.ahmadhussain.can_bus_toolkit.usb.UsbIo
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -38,7 +39,12 @@ abstract class BaseUsbAdapter(
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : CanAdapter {
 
-    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    // Helper coroutines (SLCAN status polling) must never crash the process.
+    private val scope = CoroutineScope(
+        SupervisorJob() + dispatcher + CoroutineExceptionHandler { _, e ->
+            sink.onEvent(AdapterEvent.Error(e, fatal = false))
+        },
+    )
     private val opened = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
     private var rxJob: Job? = null
@@ -73,12 +79,16 @@ abstract class BaseUsbAdapter(
 
     final override suspend fun close() {
         if (!closed.compareAndSet(false, true)) return
-        val job = rxJob
-        withContext(dispatcher) {
-            runCatching { if (opened.get()) shutdown() }
-            io.close()
+        // Non-cancellable: once `closed` is set, the connection must be released even if
+        // the caller is cancelled. The RX loop exits within one read timeout; waiting for
+        // it and taking the TX lock keeps the connection from closing under a transfer.
+        withContext(NonCancellable + dispatcher) {
+            rxJob?.join()
+            txLock.withLock {
+                runCatching { if (opened.get()) shutdown() }
+                io.close()
+            }
         }
-        job?.cancelAndJoin()
         scope.coroutineContext[Job]?.cancel()
     }
 

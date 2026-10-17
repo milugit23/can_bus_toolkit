@@ -580,7 +580,7 @@ final class _Parser {
       }
       final keyToken = _peek;
       final key = _expectSignedNumber('value');
-      if (key != key.roundToDouble()) {
+      if (!key.isFinite || key != key.roundToDouble()) {
         throw _error('Value table keys must be integers', keyToken);
       }
       out[key.toInt()] = _expectString('value description');

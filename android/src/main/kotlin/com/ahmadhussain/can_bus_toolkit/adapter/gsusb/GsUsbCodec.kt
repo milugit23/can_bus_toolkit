@@ -80,6 +80,15 @@ object GsUsbCodec {
         val b = wrap(buf)
         val features = b.getInt(0)
         val v = IntArray(9) { b.getInt(4 + it * 4) }
+        // A broken or hostile device must not be able to make bit timing search run for
+        // billions of iterations; reject values outside what real CAN controllers use.
+        require(
+            v[0] in 1..200_000_000 &&
+                v[1] in 1..256 && v[2] in v[1]..256 &&
+                v[3] in 1..128 && v[4] in v[3]..128 &&
+                v[5] in 1..128 &&
+                v[6] in 1..1024 && v[7] in v[6]..1024 && v[8] in 1..1024,
+        ) { "bt_const out of range" }
         return BtConst(features, BitTimingConst(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8]))
     }
 

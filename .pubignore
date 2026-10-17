@@ -1,0 +1,56 @@
+# pub ignores .gitignore when this file exists, so it repeats .gitignore and adds
+# files that belong to the repository but not to the published package.
+
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
+
+# IntelliJ related
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# The .vscode folder contains launch configuration and tasks you configure in
+# VS Code which you may wish to be included in version control, so this line
+# is commented out by default.
+#.vscode/
+
+# Flutter/Dart/Pub related
+# Libraries should not include pubspec.lock, per https://dart.dev/guides/libraries/private-files#pubspeclock.
+/pubspec.lock
+**/doc/api/
+.dart_tool/
+.flutter-plugins-dependencies
+/build/
+/coverage/
+
+# Local reference checkout of the native debugger (never committed)
+_reference/
+
+# Android / Gradle build outputs
+.gradle/
+**/android/.gradle/
+**/android/build/
+**/android/app/build/
+**/android/.kotlin/
+local.properties
+*.apk
+*.aab
+
+# Test fixtures are tracked even though *.log is ignored above
+!test/fixtures/*.log
+
+# Repository-only files
+/docs/
+/CLAUDE.md
