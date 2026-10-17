@@ -1,4 +1,4 @@
-/// USB OTG transport for Android: PEAK PCAN-USB (tested), SLCAN/CANable and
+/// USB OTG transport for Android: PEAK PCAN-USB (primary), SLCAN/CANable and
 /// gs_usb/candleLight (experimental).
 ///
 /// ```dart

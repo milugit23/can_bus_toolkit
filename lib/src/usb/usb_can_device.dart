@@ -8,7 +8,7 @@ import 'adapter_capabilities.dart';
 /// if (device.adapterType.isExperimental) showExperimentalBadge();
 /// ```
 enum CanAdapterType {
-  /// PEAK PCAN-USB (VID 0x0C72, PID 0x000C). Hardware-tested.
+  /// PEAK PCAN-USB (VID 0x0C72, PID 0x000C). Primary supported adapter.
   pcanUsb,
 
   /// SLCAN (Lawicel ASCII) over USB CDC-ACM, for example CANable. Experimental.
