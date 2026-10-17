@@ -11,6 +11,7 @@ import com.ahmadhussain.can_bus_toolkit.model.DeviceEventType
 import com.ahmadhussain.can_bus_toolkit.model.ErrorCode
 import com.ahmadhussain.can_bus_toolkit.model.ToolkitException
 import com.ahmadhussain.can_bus_toolkit.model.UsbDeviceInfo
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -22,7 +23,7 @@ import kotlinx.coroutines.flow.asSharedFlow
  * Only devices present in [table] are reported. Detach events are matched by
  * `deviceName`, so unplugging an unrelated USB device never affects an open bus.
  */
-class UsbDeviceManager(context: Context, private val table: DeviceTable) {
+class UsbDeviceManager(context: Context, private val table: DeviceTable, scope: CoroutineScope) {
 
     private val appContext = context.applicationContext
     private val usbManager = appContext.getSystemService(Context.USB_SERVICE) as UsbManager
@@ -42,13 +43,27 @@ class UsbDeviceManager(context: Context, private val table: DeviceTable) {
         }
     }
 
+    // Permission granted by the system right after attach ("always open" default) has no
+    // broadcast; report it as PERMISSION_GRANTED so waiting sessions reconnect.
+    private val attachPermissions = AttachPermissionWatcher(
+        scope,
+        hasPermission = ::hasPermission,
+        onGranted = { name ->
+            find(name)?.let(::info)?.let { _events.tryEmit(DeviceEvent(DeviceEventType.PERMISSION_GRANTED, it)) }
+        },
+    )
+
     private val attachReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) {
             val device = intent.usbDeviceExtra() ?: return
             when (intent.action) {
                 UsbManager.ACTION_USB_DEVICE_ATTACHED ->
-                    info(device)?.let { _events.tryEmit(DeviceEvent(DeviceEventType.ATTACHED, it)) }
+                    info(device)?.let {
+                        _events.tryEmit(DeviceEvent(DeviceEventType.ATTACHED, it))
+                        if (!it.hasPermission) attachPermissions.watch(it.deviceName)
+                    }
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
+                    attachPermissions.cancel(device.deviceName)
                     permissions.cancel(device)
                     info(device, detached = true)?.let { _events.tryEmit(DeviceEvent(DeviceEventType.DETACHED, it)) }
                 }
@@ -71,6 +86,7 @@ class UsbDeviceManager(context: Context, private val table: DeviceTable) {
     /** Unregisters receivers and cancels pending permission requests. Idempotent. */
     @Synchronized
     fun stop() {
+        attachPermissions.cancelAll()
         permissions.release()
         if (!started) return
         runCatching { appContext.unregisterReceiver(attachReceiver) }

@@ -72,7 +72,7 @@ internal object ToolkitRuntime {
     fun init(context: Context): Components {
         components?.let { return it }
         val app = context.applicationContext
-        val devices = UsbDeviceManager(app, deviceTable).also { it.start() }
+        val devices = UsbDeviceManager(app, deviceTable, scope).also { it.start() }
         val connector = AdapterConnector { deviceName, type, sink ->
             val device = devices.find(deviceName)
                 ?: throw ToolkitException(ErrorCode.DISCONNECTED, "Device $deviceName is not attached")
