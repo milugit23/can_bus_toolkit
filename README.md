@@ -152,7 +152,7 @@ has a demo vehicle mode that exercises every screen without an adapter.
 
 | Adapter | USB ID | Protocol | Status |
 |---|---|---|---|
-| PEAK PCAN-USB | 0C72:000C | PCAN-USB (vendor protocol) | Primary target; hardware sign-off pending |
+| PEAK PCAN-USB | 0C72:000C | PCAN-USB (vendor protocol) | Tested on a 250k bench (Android 16, firmware 2.8); vehicle testing pending |
 | CANable, slcan firmware | 16D0:117E | SLCAN (Lawicel) over CDC-ACM | Experimental |
 | STM32 virtual COM port SLCAN clones | 0483:5740 | SLCAN over CDC-ACM | Experimental |
 | candleLight / CANable gs_usb firmware | 1D50:606F | gs_usb | Experimental |

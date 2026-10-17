@@ -48,7 +48,7 @@ Protocol reference (read-only): `_reference/native-debugger`.
 - Every public member has dartdoc with a short example (`public_member_api_docs` on).
 - core/obd/dbc: >90% line coverage. Kotlin codecs: full JUnit coverage incl. malformed
   input and frames split across USB reads.
-- Status: PCAN-USB is primary (hardware sign-off pending, see docs/HARDWARE_TEST.md); SLCAN and gs_usb are EXPERIMENTAL.
+- Status: PCAN-USB is primary, bench-tested at 250k (docs/HARDWARE_TEST.md); vehicle testing pending. SLCAN and gs_usb are EXPERIMENTAL.
 
 ## Commands
 - `dart format .`

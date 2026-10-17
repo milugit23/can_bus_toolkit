@@ -6,12 +6,10 @@ the checklist before running the publish command.
 
 ## 1. Before the first release
 
-- [ ] Hardware checklist done: [HARDWARE_TEST.md](HARDWARE_TEST.md) passes with a
-      real PCAN-USB, at minimum the detection, bench, unplug and background
-      logging sections.
-- [ ] README adapter table: once the checklist passes, change the PCAN-USB status
-      from "Primary target; hardware sign-off pending" to "Tested". Add the phone,
-      Android version and PCAN-USB firmware revision you tested with.
+- [x] Hardware checklist: bench run 1 (2026-10-17) passed detection, bench at 250k,
+      disconnects, background logging and replay; see [HARDWARE_TEST.md](HARDWARE_TEST.md).
+- [x] README adapter table: PCAN-USB marked "Tested on a 250k bench"; vehicle testing
+      pending. Update it after the vehicle section passes.
 - [ ] Demo GIF: record the example app, commit it as `docs/images/demo.gif`, and
       replace the HTML comment near the top of `README.md` with the image line it
       contains. The image uses an absolute raw.githubusercontent.com URL, so it
