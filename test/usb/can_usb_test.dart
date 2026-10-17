@@ -120,4 +120,66 @@ void main() {
       expect(a.toString(), startsWith('UsbDeviceEvent(detached'));
     });
   });
+
+  group('capabilities', () {
+    test('matrix per adapter type', () {
+      final pcan = CanAdapterCapabilities.forType(CanAdapterType.pcanUsb);
+      expect(
+        pcan.listenOnly &&
+            pcan.errorCounters &&
+            pcan.hardwareTimestamps &&
+            pcan.busState,
+        isTrue,
+      );
+      expect(pcan.loopback || pcan.isExperimental, isFalse);
+      final slcan = CanAdapterCapabilities.forType(CanAdapterType.slcan);
+      expect(slcan.listenOnly, isTrue);
+      expect(
+        slcan.errorCounters ||
+            slcan.hardwareTimestamps ||
+            slcan.busState ||
+            slcan.loopback,
+        isFalse,
+      );
+      expect(slcan.isExperimental, isTrue);
+      final gs = CanAdapterCapabilities.forType(CanAdapterType.gsUsb);
+      expect(gs.loopback && gs.isExperimental, isTrue);
+      for (final c in [pcan, slcan, gs]) {
+        expect(c.bitrates, CanBitrate.values.toSet());
+      }
+      expect(pcanDevice.capabilities, pcan);
+    });
+
+    test('value semantics and toString', () {
+      final a = CanAdapterCapabilities(
+        listenOnly: true,
+        loopback: false,
+        errorCounters: false,
+        hardwareTimestamps: false,
+        busState: false,
+        bitrates: {CanBitrate.k500, CanBitrate.k250},
+        isExperimental: true,
+      );
+      final b = CanAdapterCapabilities(
+        listenOnly: true,
+        loopback: false,
+        errorCounters: false,
+        hardwareTimestamps: false,
+        busState: false,
+        bitrates: {CanBitrate.k250, CanBitrate.k500},
+        isExperimental: true,
+      );
+      expect(a, b);
+      expect(a.hashCode, b.hashCode);
+      expect(a, isNot(CanAdapterCapabilities.forType(CanAdapterType.slcan)));
+      expect(
+        a.toString(),
+        'CanAdapterCapabilities(listen-only, experimental; 2 bitrates)',
+      );
+      expect(
+        CanAdapterCapabilities.forType(CanAdapterType.gsUsb).toString(),
+        contains('loopback, error counters, hw timestamps, bus state'),
+      );
+    });
+  });
 }

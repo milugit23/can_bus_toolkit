@@ -920,3 +920,21 @@ All recommendations accepted: Q1 (a) with (b) as fallback; Q2 implement PCAN-USB
 listen-only and verify on hardware; Q3 Lawicel SLCAN + candleLight_fw sources; Q4 (b) apps
 declare the service; Q5 fix the RTR desync; Q6 keep the reference BTR table; Q7 listen-only
 probe before transmit; Q8 keep `sdk: ^3.9.0`.
+
+### Phase 5 implementation notes
+- Adapters report events through a callback (`AdapterEventSink`, called on the RX thread)
+  instead of a Flow, to keep the RX path free of per-frame coroutine overhead.
+- PCAN-USB status records, error counters, hardware timestamps and listen-only were
+  checked against the published kernel driver behaviour (facts only, no code copied):
+  record type = function byte after the status/len byte; counters from bus-event records
+  (function 5, payload bytes 1 = RX, 2 = TX); error flags BUS_LIGHT 0x04 / BUS_HEAVY 0x08 /
+  BUS_OFF 0x10 / RXQOVR 0x02; first timestamp per packet 16-bit, later ones 8-bit with
+  carry; tick = 44739243 / 2^20 us; silent mode = SET_BUS sub-function 3, firmware rev > 3.
+  All of this is pending hardware verification.
+- PCAN-USB loopback is reported as unsupported (needs firmware 4.1 self-reception; not
+  implemented).
+- RX uses synchronous `bulkTransfer`; queued `UsbRequest`s for throughput move to phase 6
+  together with the pipeline, after measuring on hardware.
+- gs_usb: struct layouts from candleLight_fw `gs_usb.h` (MIT, verified). Bit timing is
+  computed natively (CiA sample points, SJW 1).
+- SLCAN: open sends `C` first (closes a channel left open), then `Sn`, then `O`/`L`.

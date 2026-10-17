@@ -1,5 +1,7 @@
 import 'package:meta/meta.dart';
 
+import 'adapter_capabilities.dart';
+
 /// USB CAN adapter protocol families.
 ///
 /// ```dart
@@ -79,6 +81,15 @@ final class UsbCanDevice {
 
   /// Whether the app held USB permission when this snapshot was taken.
   final bool hasPermission;
+
+  /// Documented capabilities of this adapter family. An open bus reports the
+  /// capabilities actually read from the device.
+  ///
+  /// ```dart
+  /// if (device.capabilities.listenOnly) offerListenOnly();
+  /// ```
+  CanAdapterCapabilities get capabilities =>
+      CanAdapterCapabilities.forType(adapterType);
 
   /// VID:PID as `0C72:000C`.
   ///

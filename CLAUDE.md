@@ -58,6 +58,7 @@ Protocol reference (read-only): `_reference/native-debugger`.
   (never edit `*.g.dart` / `*.g.kt` by hand)
 - `cd example && flutter build apk --debug`
 - `cd example/android && ./gradlew :can_bus_toolkit:testDebugUnitTest`
+  (coverage: `:can_bus_toolkit:createDebugUnitTestCoverageReport`)
   (needs one example build or `flutter build apk --config-only` first)
 
 ## Workflow

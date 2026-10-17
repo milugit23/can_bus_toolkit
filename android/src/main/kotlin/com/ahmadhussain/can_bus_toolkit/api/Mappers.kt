@@ -2,10 +2,12 @@ package com.ahmadhussain.can_bus_toolkit.api
 
 import com.ahmadhussain.can_bus_toolkit.generated.AdapterTypeMsg
 import com.ahmadhussain.can_bus_toolkit.generated.CanBusToolkitError
+import com.ahmadhussain.can_bus_toolkit.generated.CapabilitiesMsg
 import com.ahmadhussain.can_bus_toolkit.generated.DeviceEventMsg
 import com.ahmadhussain.can_bus_toolkit.generated.DeviceEventTypeMsg
 import com.ahmadhussain.can_bus_toolkit.generated.UsbDeviceMsg
 import com.ahmadhussain.can_bus_toolkit.model.AdapterType
+import com.ahmadhussain.can_bus_toolkit.model.Capabilities
 import com.ahmadhussain.can_bus_toolkit.model.DeviceEvent
 import com.ahmadhussain.can_bus_toolkit.model.DeviceEventType
 import com.ahmadhussain.can_bus_toolkit.model.ErrorCode
@@ -62,3 +64,14 @@ internal inline fun <T> mapErrors(block: () -> T): T =
         if (e is kotlinx.coroutines.CancellationException) throw e
         throw e.toPigeonError()
     }
+
+internal fun Capabilities.toMsg() =
+    CapabilitiesMsg(
+        listenOnly = listenOnly,
+        loopback = loopback,
+        errorCounters = errorCounters,
+        hardwareTimestamps = hardwareTimestamps,
+        busState = busState,
+        bitrates = bitrates.map { it.toLong() },
+        isExperimental = isExperimental,
+    )

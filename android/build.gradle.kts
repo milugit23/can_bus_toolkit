@@ -48,6 +48,13 @@ android {
         minSdk = 24
     }
 
+    buildTypes {
+        getByName("debug") {
+            // JaCoCo for JVM unit tests only: ./gradlew :can_bus_toolkit:createDebugUnitTestCoverageReport
+            enableUnitTestCoverage = true
+        }
+    }
+
     lint {
         targetSdk = 36
     }

@@ -8,6 +8,7 @@
 /// ```
 library;
 
+export 'src/usb/adapter_capabilities.dart' show CanAdapterCapabilities;
 export 'src/usb/can_usb.dart' show CanUsb;
 export 'src/usb/usb_can_device.dart'
     show CanAdapterType, UsbCanDevice, UsbDeviceEvent, UsbDeviceEventType;

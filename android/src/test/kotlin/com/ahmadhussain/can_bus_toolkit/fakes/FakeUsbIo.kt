@@ -19,12 +19,19 @@ class FakeUsbIo(override val interfaces: List<UsbInterfaceDescriptor> = emptyLis
     val claimed = mutableListOf<Int>()
     val controls = mutableListOf<Control>()
     val written = mutableMapOf<Int, MutableList<ByteArray>>()
-    private val inbound = mutableMapOf<Int, LinkedBlockingDeque<ByteArray>>()
+    private val inbound = java.util.concurrent.ConcurrentHashMap<Int, LinkedBlockingDeque<ByteArray>>()
 
     var claimResult = true
     var controlResult: (Control) -> Int = { it.data?.size ?: 0 }
+    /** Fills IN control buffers; returns bytes written or a negative error. Null = [controlResult]. */
+    var controlHandler: ((Control, ByteArray?) -> Int)? = null
+    /** Called after each OUT transfer, for scripting device replies. */
+    var onWrite: ((endpoint: Int, bytes: ByteArray) -> Unit)? = null
+    /** IN transfers fail immediately, like a detached device. */
+    var failInImmediately = false
     /** Max bytes accepted per OUT transfer; -1 to fail. */
     var writeLimit = Int.MAX_VALUE
+    @Volatile
     var closeCount = 0
         private set
     val isClosed get() = closeCount > 0
@@ -34,7 +41,9 @@ class FakeUsbIo(override val interfaces: List<UsbInterfaceDescriptor> = emptyLis
         chunks.forEach { q.add(it) }
     }
 
-    fun writes(endpoint: Int): List<ByteArray> = written[endpoint].orEmpty()
+    fun writes(endpoint: Int): List<ByteArray> = synchronized(written) { written[endpoint].orEmpty().toList() }
+
+    fun controlRequests(): List<Control> = synchronized(controls) { controls.toList() }
 
     override fun claim(interfaceId: Int): Boolean {
         if (claimResult) claimed += interfaceId
@@ -45,22 +54,26 @@ class FakeUsbIo(override val interfaces: List<UsbInterfaceDescriptor> = emptyLis
         requestType: Int, request: Int, value: Int, index: Int, buffer: ByteArray?, length: Int, timeoutMs: Int,
     ): Int {
         val c = Control(requestType, request, value, index, buffer?.copyOf(length))
-        controls += c
-        return controlResult(c)
+        synchronized(controls) { controls += c }
+        return controlHandler?.invoke(c, buffer) ?: controlResult(c)
     }
 
     override fun bulkTransfer(endpointAddress: Int, buffer: ByteArray, offset: Int, length: Int, timeoutMs: Int): Int {
         if (isClosed) return -1
         if ((endpointAddress and 0x80) != 0) {
-            val chunk = inbound[endpointAddress]?.poll(timeoutMs.toLong(), TimeUnit.MILLISECONDS) ?: return -1
+            if (failInImmediately) return -1
+            val queue = inbound.getOrPut(endpointAddress) { LinkedBlockingDeque() }
+            val chunk = queue.poll(timeoutMs.toLong(), TimeUnit.MILLISECONDS) ?: return -1
             val n = minOf(chunk.size, length)
             chunk.copyInto(buffer, offset, 0, n)
-            if (n < chunk.size) inbound.getValue(endpointAddress).addFirst(chunk.copyOfRange(n, chunk.size))
+            if (n < chunk.size) queue.addFirst(chunk.copyOfRange(n, chunk.size))
             return n
         }
         if (writeLimit < 0) return -1
         val n = minOf(length, writeLimit)
-        written.getOrPut(endpointAddress) { mutableListOf() } += buffer.copyOfRange(offset, offset + n)
+        val bytes = buffer.copyOfRange(offset, offset + n)
+        synchronized(written) { written.getOrPut(endpointAddress) { mutableListOf() } += bytes }
+        onWrite?.invoke(endpointAddress, bytes)
         return n
     }
 
