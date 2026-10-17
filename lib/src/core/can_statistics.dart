@@ -4,6 +4,8 @@ import 'can_id.dart';
 
 /// Traffic statistics for one measurement window, plus running totals.
 ///
+/// Statistics describe the bus: they include frames removed by `CanBus.setFilters`.
+///
 /// ```dart
 /// bus.statistics.listen((s) {
 ///   print('${s.framesPerSecond.toStringAsFixed(0)} fps, '

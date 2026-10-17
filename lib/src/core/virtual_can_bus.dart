@@ -275,10 +275,11 @@ final class VirtualCanBus implements CanBus {
   }
 
   void _receive(CanFrame frame) {
-    if (isClosed || !CanFilter.matchesAny(_filters, frame)) return;
+    if (isClosed) return;
     final rx = frame.copyWith(timestamp: elapsed);
+    // Statistics describe the bus, so they count frames the filters remove.
     _stats.record(rx);
-    _frames.add(rx);
+    if (CanFilter.matchesAny(_filters, rx)) _frames.add(rx);
   }
 
   void _checkOpen() {

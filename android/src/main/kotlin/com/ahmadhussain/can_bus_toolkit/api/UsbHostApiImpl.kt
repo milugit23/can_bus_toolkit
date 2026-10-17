@@ -9,19 +9,26 @@ import com.ahmadhussain.can_bus_toolkit.generated.FilterMsg
 import com.ahmadhussain.can_bus_toolkit.generated.FrameMsg
 import com.ahmadhussain.can_bus_toolkit.generated.OpenResultMsg
 import com.ahmadhussain.can_bus_toolkit.generated.UsbDeviceMsg
+import com.ahmadhussain.can_bus_toolkit.logging.BackgroundLogging
+import com.ahmadhussain.can_bus_toolkit.logging.LoggingRequest
 import com.ahmadhussain.can_bus_toolkit.model.ErrorCode
 import com.ahmadhussain.can_bus_toolkit.model.ToolkitException
+import com.ahmadhussain.can_bus_toolkit.pipeline.BusRegistry
+import com.ahmadhussain.can_bus_toolkit.pipeline.SessionOwner
 import com.ahmadhussain.can_bus_toolkit.usb.DeviceTable
 import com.ahmadhussain.can_bus_toolkit.usb.UsbDeviceManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
- * Pigeon host API. Pigeon calls these on the main thread (suspend functions run in
- * `Dispatchers.Main`); anything that blocks on USB I/O must switch to `Dispatchers.IO`.
- * Bus methods are implemented in phases 5-7.
+ * Pigeon host API. Pigeon runs suspend methods in `Dispatchers.Main`; anything that
+ * touches USB I/O switches to `Dispatchers.IO`.
  */
 internal class UsbHostApiImpl(
     private val devices: UsbDeviceManager,
     private val table: DeviceTable,
+    private val registry: BusRegistry,
+    private val logging: BackgroundLogging,
 ) : CanUsbHostApi {
 
     override fun listDevices(): List<UsbDeviceMsg> = mapErrors { devices.listDevices().map { it.toMsg() } }
@@ -36,27 +43,57 @@ internal class UsbHostApiImpl(
     }
 
     override suspend fun open(deviceName: String, config: CanConfigMsg, autoReconnect: Boolean): OpenResultMsg =
-        notYet("open")
+        mapErrors {
+            withContext(Dispatchers.IO) {
+                val device = devices.listDevices().firstOrNull { it.deviceName == deviceName }
+                    ?: throw ToolkitException(ErrorCode.DISCONNECTED, "Device $deviceName is not attached")
+                val session = registry.open(device, config.toModel(), autoReconnect, SessionOwner.DART)
+                OpenResultMsg(busId = session.busId, capabilities = session.capabilities.toMsg())
+            }
+        }
 
-    override suspend fun close(busId: Long) = notYet("close")
+    override suspend fun close(busId: Long) = mapErrors {
+        withContext(Dispatchers.IO) {
+            registry.all().firstOrNull { it.busId == busId }?.release(SessionOwner.DART)
+            Unit
+        }
+    }
 
-    override suspend fun send(busId: Long, frame: FrameMsg) = notYet("send")
+    override suspend fun send(busId: Long, frame: FrameMsg) = mapErrors {
+        val native = frame.toModel()
+        registry.get(busId).send(native)
+    }
 
-    override fun startPeriodic(busId: Long, frame: FrameMsg, periodMicros: Long): Long = notYet("startPeriodic")
+    override fun startPeriodic(busId: Long, frame: FrameMsg, periodMicros: Long): Long = mapErrors {
+        registry.get(busId).startPeriodic(frame.toModel(), periodMicros)
+    }
 
-    override fun stopPeriodic(busId: Long, taskId: Long) = notYet("stopPeriodic")
+    override fun stopPeriodic(busId: Long, taskId: Long) = mapErrors {
+        registry.all().firstOrNull { it.busId == busId }?.stopPeriodic(taskId)
+        Unit
+    }
 
-    override fun setFilters(busId: Long, filters: List<FilterMsg>) = notYet("setFilters")
+    override fun setFilters(busId: Long, filters: List<FilterMsg>) = mapErrors {
+        registry.get(busId).setFilters(filters.map { it.toModel() })
+    }
 
-    override suspend fun startBackgroundLogging(request: BackgroundLoggingRequestMsg): String =
-        notYet("startBackgroundLogging")
+    override suspend fun startBackgroundLogging(request: BackgroundLoggingRequestMsg): String = mapErrors {
+        withContext(Dispatchers.IO) {
+            logging.start(
+                LoggingRequest(
+                    deviceName = request.deviceName,
+                    config = request.config.toModel(),
+                    filters = request.filters.map { it.toModel() },
+                    fileName = request.fileName,
+                    notificationTitle = request.notificationTitle,
+                ),
+            )
+        }
+    }
 
-    override suspend fun stopBackgroundLogging(): String? = notYet("stopBackgroundLogging")
+    override suspend fun stopBackgroundLogging(): String? = mapErrors { withContext(Dispatchers.IO) { logging.stop() } }
 
-    override fun backgroundLoggingStatus(): BackgroundLoggingStatusMsg = notYet("backgroundLoggingStatus")
+    override fun backgroundLoggingStatus(): BackgroundLoggingStatusMsg = mapErrors { logging.status().toMsg() }
 
-    override fun logDirectory(): String = notYet("logDirectory")
-
-    private fun notYet(method: String): Nothing =
-        throw ToolkitException(ErrorCode.UNSUPPORTED, "$method is not implemented yet").toPigeonError()
+    override fun logDirectory(): String = mapErrors { logging.logDirectory().absolutePath }
 }

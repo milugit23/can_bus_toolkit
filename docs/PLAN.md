@@ -938,3 +938,21 @@ probe before transmit; Q8 keep `sdk: ^3.9.0`.
 - gs_usb: struct layouts from candleLight_fw `gs_usb.h` (MIT, verified). Bit timing is
   computed natively (CiA sample points, SJW 1).
 - SLCAN: open sends `C` first (closes a channel left open), then `Sn`, then `O`/`L`.
+
+### Phase 6 implementation notes
+- The native host API (open/close/send/periodic/filters/logging) is implemented in this
+  phase; phase 7 is the Dart side only.
+- `ToolkitRuntime` is process-wide: device manager (one attach/detach receiver for the
+  process lifetime), `BusRegistry` and `BackgroundLogging`. Sessions have owners (DART,
+  LOGGING) and close when the last owner releases them; engine detach releases DART only.
+- Statistics count all bus traffic including frames removed by filters (Dart
+  `VirtualCanBus` changed to match).
+- Auto-reconnect matches VID/PID and serial (when both sides know it). After re-plugging,
+  Android needs USB permission again unless the app was opened through the
+  USB_DEVICE_ATTACHED intent filter; the session reports CONNECTING with reason
+  "USB permission required" and reconnects on the permission-granted event.
+- Background logging writes on an I/O coroutine fed by a bounded channel (frames are
+  dropped and counted if the file writer falls behind), never on the USB RX thread.
+  Logging sessions do not auto-reconnect; detach stops logging and closes the file.
+- If Dart opens a device that background logging already holds with the same config,
+  both share the session; a different config fails with ALREADY_OPEN.

@@ -259,6 +259,24 @@ void main() {
       });
     });
 
+    test('counts frames removed by filters', () {
+      fakeAsync((async) {
+        final a = network.createBus();
+        final b = network.createBus();
+        b.setFilters([const CanFilter.exact(0x1)]);
+        final stats = <CanBusStatistics>[];
+        final frames = <CanFrame>[];
+        b.statistics.listen(stats.add);
+        b.frames.listen(frames.add);
+        a.send(CanFrame.standard(0x1, []));
+        a.send(CanFrame.standard(0x2, []));
+        async.flushMicrotasks();
+        async.elapse(const Duration(seconds: 1));
+        expect(frames.map((f) => f.id), [0x1]);
+        expect(stats.single.rxFrames, 2);
+      });
+    });
+
     test('interval is configurable', () {
       fakeAsync((async) {
         final a = network.createBus()
