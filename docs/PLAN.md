@@ -981,3 +981,13 @@ probe before transmit; Q8 keep `sdk: ^3.9.0`.
   FC frames are queued during a transfer, and responses that arrive before `receive()`
   is called are kept (up to 8), so fast ECUs and "response pending" sequences do not lose
   frames.
+
+### Phase 9 implementation notes
+- `SIG_VALTYPE_` float32/float64 signals are decoded and encoded (IEEE) instead of being
+  rejected.
+- Unknown statements, dangling references (CM_/BA_/VAL_ for unknown messages or signals),
+  extended multiplexing and signals that do not fit their message are reported in
+  `DbcDatabase.warnings`; structural errors throw `DbcParseException` with line/column.
+- `VECTOR__INDEPENDENT_SIG_MSG` is parsed and dropped.
+- `encode` rejects messages longer than 8 bytes (CAN FD) instead of truncating.
+- `GenSigStartValue` is treated as a raw value (Vector convention).
