@@ -15,6 +15,12 @@ class MonitorScreen extends StatefulWidget {
 }
 
 class _MonitorScreenState extends State<MonitorScreen> {
+  // Characters in the widest regular row (29-bit ID, 8 bytes). Rows are padded to
+  // this width so every row is scaled by the same factor and columns line up.
+  static final _rowChars =
+      '${''.padLeft(10)} RX  ${CanFrame.extended(0x1FFFFFFF, List.filled(8, 0))}'
+          .length;
+
   bool _trace = false;
   final _filter = TextEditingController();
   Set<int>? _ids;
@@ -152,14 +158,14 @@ class _MonitorScreenState extends State<MonitorScreen> {
                   .toStringAsFixed(3)
                   .padLeft(10);
               // A 29-bit ID with 8 bytes is wider than a phone screen; scale the
-              // line down instead of clipping data bytes.
+              // padded line down instead of clipping data bytes.
               return Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    '$ts $dir $f',
+                    '$ts $dir $f'.padRight(_rowChars),
                     style: mono(context, color: color),
                     maxLines: 1,
                     softWrap: false,
